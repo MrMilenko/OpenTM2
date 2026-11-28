@@ -20,18 +20,18 @@
     }
   ],
   "start": {
-    "program": ["tm2pc.exe"],
+    "program": ["OpenTM2.exe"],
     "args": ["--game={game}"]
   },
   "prepare": {
-    "program": ["tm2pc.exe"],
+    "program": ["OpenTM2.exe"],
     "args": ["--prepare", "--game={game}", "--pc={input:pc}"],
     "label": "Making the menu pictures from your discs",
     "timeout": 600,
     "done": ["{install}/ui/setup.txt"],
     "version": "3"
   },
-  "saves": ["{install}/profiles", "{install}/tm2pc.ini"],
+  "saves": ["{install}/profiles", "{install}/OpenTM2.ini", "{install}/tm2pc.ini"],
   "folders": {
     "saves": [{ "path": "{install}/profiles" }],
     "logs": [{ "path": "{install}" }]

@@ -7,6 +7,13 @@
 #   cmake --build build/port
 cmake_minimum_required(VERSION 3.20)
 project(tm2pc C)
+if(WIN32) # the executables' icon (assets/icon/opentm2.rc): llvm-mingw's resource compiler beside its clang
+    get_filename_component(TM2PC_CC_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
+    if(EXISTS "${TM2PC_CC_DIR}/llvm-windres.exe")
+        set(CMAKE_RC_COMPILER "${TM2PC_CC_DIR}/llvm-windres.exe" CACHE FILEPATH "" FORCE)
+    endif()
+    enable_language(RC)
+endif()
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
@@ -196,6 +203,13 @@ target_include_directories(tm2pc PRIVATE third_party/miniz)
 set_source_files_properties(third_party/miniz/miniz.c PROPERTIES COMPILE_OPTIONS "-w")
 if(WIN32)
     target_link_options(tm2pc PRIVATE -mwindows) # no console window (main.c: setup_output)
+    # OpenTM2.exe (v1.0.25; tm2pc.exe before): the game, its icon. tm2pc.exe stays a small launcher of it for a few
+    # versions (src/runtime/stub_main.c: shortcuts, Steam entries and launchers pointed at the old name)
+    set_target_properties(tm2pc PROPERTIES OUTPUT_NAME OpenTM2)
+    target_sources(tm2pc PRIVATE assets/icon/opentm2.rc)
+    add_executable(tm2pc_launcher src/runtime/stub_main.c assets/icon/opentm2.rc)
+    set_target_properties(tm2pc_launcher PROPERTIES OUTPUT_NAME tm2pc)
+    target_link_options(tm2pc_launcher PRIVATE -mwindows)
 endif()
 set_source_files_properties(${GEN_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
 # getenv from a table read once (src/runtime/env_cache.h): every source of the game, the generated code too

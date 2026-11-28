@@ -24,6 +24,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 DEV = Path(os.environ.get('CB_DEV', REPO / 'build' / 'port-dev'))  # (CB_DEV, CB_OUT: a second run at the same time elsewhere)
 FIX = REPO / 'build' / 'test-fixtures'
+INI_NAMES = ('tm2pc.ini', 'OpenTM2.ini')  # (a dev folder's settings, both names: the game's file from v1.0.25 is OpenTM2.ini)
 OUT = Path(os.environ.get('CB_OUT', REPO / 'build' / 'test-compare'))
 
 # the menus: player 1 signs in, Local Play, Multiplayer, (sign-in: both ready), ...
@@ -277,7 +278,9 @@ def dev_ini(video=(), music=()):
     vkeys = {l.split('=')[0].strip() for l in vplus}  # (the play ini's own lines for these keys left out: CB_VPLUS wins)
     lines = []
     section = ''
-    for line in (REPO / 'build' / 'port' / 'tm2pc.ini').read_text(encoding='utf-8').splitlines():
+    play = REPO / 'build' / 'port'  # (the play build's settings: OpenTM2.ini from v1.0.25, tm2pc.ini before)
+    play_ini = play / 'OpenTM2.ini' if (play / 'OpenTM2.ini').exists() else play / 'tm2pc.ini'
+    for line in play_ini.read_text(encoding='utf-8').splitlines():
         if line.strip().startswith('['):
             section = line.strip()
         if section == '[update]':  # (the tests' own below: no update check, no asking GitHub)
@@ -296,7 +299,8 @@ def dev_ini(video=(), music=()):
         if line.strip() == '[vanilla_plus]':  # (CB_VPLUS="bal_mines = off;bal_axel = off": every scenario, e.g. the
             lines += vplus  # balance off)
     lines += ['[update]', 'check = off']
-    (DEV / 'tm2pc.ini').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    for name in INI_NAMES:  # (both names: a build from v1.0.25 reads OpenTM2.ini, an older one tm2pc.ini)
+        (DEV / name).write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
 
 def profiles(extra):
@@ -327,7 +331,8 @@ def restore():
     for p in ('Fresh', 'Player'):
         if (FIX / (p + '.ini')).exists():
             shutil.copyfile(FIX / (p + '.ini'), DEV / 'profiles' / (p + '.ini'))
-    shutil.copyfile(FIX / 'tm2pc.ini', DEV / 'tm2pc.ini')
+    for name in INI_NAMES:
+        shutil.copyfile(FIX / 'tm2pc.ini', DEV / name)
 
 
 def run(exe, name, tag, seconds, shot, env, extra):
@@ -442,7 +447,8 @@ def sync_dev(dst, exe):
     for p in ('CBTest', 'Caesar', 'Fresh', 'Player'):
         if (FIX / (p + '.ini')).exists():
             shutil.copyfile(FIX / (p + '.ini'), dst / 'profiles' / (p + '.ini'))
-    shutil.copyfile(FIX / 'tm2pc.ini', dst / 'tm2pc.ini')
+    for name in INI_NAMES:
+        shutil.copyfile(FIX / 'tm2pc.ini', dst / name)
 
 
 def run_jobs(args, names):

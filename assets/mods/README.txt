@@ -1,7 +1,7 @@
 OpenTM2: mods
 =============
 
-A mod is a folder of data files (pictures, models, sounds, text) in the mods folder next to tm2pc.exe. Mods never
+A mod is a folder of data files (pictures, models, sounds, text) in the mods folder next to OpenTM2.exe. Mods never
 hold programs or scripts.
 
     mods/
@@ -10,7 +10,7 @@ hold programs or scripts.
       arenas/<your-arena>/           a new map                         (guide: arenas/_TEMPLATE/GUIDE.txt)
       tournaments/<your-pack>/       a ready-made tournament           (checked; not loaded yet)
 
-Options > Mods lists every mod by kind with an On/Off switch (kept in tm2pc.ini, the same for every player on
+Options > Mods lists every mod by kind with an On/Off switch (kept in OpenTM2.ini, the same for every player on
 this PC); a mod with a problem shows why it cannot be turned on.
 
 Each kind has a _TEMPLATE folder with a GUIDE.txt and an example mod.ini. Copy the template, rename the copy, and
@@ -35,7 +35,7 @@ Every mod has a mod.ini with a [mod] section:
     requires =                   ; other mods' ids this one needs, separated by commas
 
 The uid tells your mod apart from every other mod, even one with the same id: 32 random hex digits (128 bits), so
-two modders never make the same one. tm2pc.exe --new-mod <kind> <id> makes the folder with a new uid filled in (or
+two modders never make the same one. OpenTM2.exe --new-mod <kind> <id> makes the folder with a new uid filled in (or
 use any tool that prints 32 random hex digits, for example in PowerShell: [guid]::NewGuid().ToString("N")). Make it
 once and keep it for every version of the mod. Progress and stats are kept by uid, so a renamed mod keeps them.
 
@@ -44,13 +44,13 @@ Text after ';' on a line is a comment.
 
 Checking a mod
 --------------
-The game checks every mod when it starts. A mod with a problem is skipped, and tm2pc.log says why, for example:
+The game checks every mod when it starts. A mod with a problem is skipped, and OpenTM2.log says why, for example:
 
     mods: ...\mods/skins/my-skin/: missing car.tms
 
 To check one folder while you work on it, run from a command prompt in the game's folder:
 
-    tm2pc.exe --check-mod mods\skins\my-skin
+    OpenTM2.exe --check-mod mods\skins\my-skin
 
 It prints every problem it finds (or OK) and exits without starting the game. "requires" is checked only when the
 game starts, since it needs the other mods.

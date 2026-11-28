@@ -69,7 +69,7 @@ static uint64_t shots[MAX_SHOTS];
 static int shot_by_vblank[MAX_SHOTS]; /* "1700v": at a VBlank count instead of a frame boundary */
 static int shot_count;
 static const char *shot_dir = ".";
-static const char *settings_path;   /* default: tm2pc.ini next to the executable */
+static const char *settings_path;   /* default: OpenTM2.ini next to the executable */
 static const char *ui_shot_arg;     /* --ui-shot page,row,WxH,file.bmp: draw an Options page and exit */
 static int preset_arg = -1;         /* --preset: overrides the settings file */
 
@@ -597,10 +597,10 @@ static void setup_output(int prepare)
     char path[1100];
     DWORD n = GetModuleFileNameA(0, path, 1024);
     while (n > 0 && path[n - 1] != '\\' && path[n - 1] != '/') n--;
-    strcpy(path + n, prepare ? "tm2pc-setup.log" : "tm2pc.log");
-    if (!prepare) { /* the session before kept as tm2pc-prev.log (a freeze or a crash: its log survives the restart) */
+    strcpy(path + n, prepare ? "OpenTM2-setup.log" : "OpenTM2.log"); /* (tm2pc*.log before v1.0.25) */
+    if (!prepare) { /* the session before kept as OpenTM2-prev.log (a freeze or a crash: its log survives the restart) */
         char prev[1100];
-        snprintf(prev, sizeof prev, "%.*stm2pc-prev.log", (int)n, path);
+        snprintf(prev, sizeof prev, "%.*sOpenTM2-prev.log", (int)n, path);
         MoveFileExA(path, prev, MOVEFILE_REPLACE_EXISTING);
     }
     int keep_stdout = launcher && GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) != FILE_TYPE_UNKNOWN;
@@ -726,7 +726,7 @@ int main(int argc, char **argv)
         }
         else disc = argv[i];
     }
-    /* tm2pc.ini and the music and profiles folders are next to the executable */
+    /* OpenTM2.ini and the music and profiles folders are next to the executable */
     char base[1024] = "", path[1100], disc_full[1024];
 #ifdef _WIN32
     DWORD n = GetModuleFileNameA(0, base, sizeof base);
@@ -750,7 +750,14 @@ int main(int argc, char **argv)
     /* The settings file is read (and created) in windowed play. Headless
      * runs (tests) use the defaults unless --settings names a file. It
      * remembers the disc, so the game starts without arguments. */
-    snprintf(path, sizeof path, "%stm2pc.ini", base);
+    snprintf(path, sizeof path, "%sOpenTM2.ini", base);
+    { /* (v1.0.25: tm2pc.ini became OpenTM2.ini; an older install's copied once, the old file left as it was) */
+        char old_ini[1100];
+        snprintf(old_ini, sizeof old_ini, "%stm2pc.ini", base);
+        SDL_PathInfo info;
+        if (!settings_path && !SDL_GetPathInfo(path, &info) && SDL_GetPathInfo(old_ini, &info) && SDL_CopyFile(old_ini, path))
+            fprintf(stderr, "settings: tm2pc.ini copied to OpenTM2.ini (the game's new name)\n");
+    }
     const char *ini = settings_path ? settings_path : path;
     if (settings_path || !M.headless) {
         if (disc) settings_set_disc(disc);
@@ -801,7 +808,7 @@ int main(int argc, char **argv)
     }
     if (!disc || !*disc) {
         const char *msg = "No disc image: start tm2pc with the Twisted Metal 2 .cue file once\n"
-                          "(or set disc = in the [game] section of tm2pc.ini).";
+                          "(or set disc = in the [game] section of OpenTM2.ini).";
         fprintf(stderr, "%s\nusage: tm2pc DISC.cue [--headless] [--frames N] [--tape words.txt] [--trace] [--frame-log FILE]\n"
                         "       [--preset original|vanilla_plus] [--settings FILE]\n", msg);
         error_box(msg);

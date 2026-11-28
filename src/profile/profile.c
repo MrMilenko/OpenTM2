@@ -1,6 +1,6 @@
 /* Player profiles (profile.h).
  *
- * tm2pc.ini remembers the profile signed in last:   [profile] name = Player
+ * OpenTM2.ini remembers the profile signed in last:   [profile] name = Player
  * Each profile is profiles/<name>.ini next to the executable:
  *
  *   [profile]
@@ -322,7 +322,7 @@ static int picture_from_name(const char *s)
     return 0;
 }
 
-/* ---- the [profile] section of tm2pc.ini ---- */
+/* ---- the [profile] section of OpenTM2.ini ---- */
 
 void profile_ini_key(const char *key, const char *val)
 {
@@ -824,7 +824,7 @@ void profile_load(void)
          * build's profile without progress): made now, with the current controls */
         profile_save();
         settings_save_section("controls");
-        fprintf(stderr, "profile %s: made, with the controls from tm2pc.ini\n", name);
+        fprintf(stderr, "profile %s: made, with the controls from OpenTM2.ini\n", name);
     } else if (exists) {
         /* the profile's controls, from the defaults (none kept from another profile)... */
         int keypad = settings_game.keypad[0];
@@ -834,7 +834,7 @@ void profile_load(void)
             settings_game.keypad[0] = keypad;
             profile_save();
             settings_save_section("controls");
-            fprintf(stderr, "profile %s: controls moved from tm2pc.ini\n", name);
+            fprintf(stderr, "profile %s: controls moved from OpenTM2.ini\n", name);
         } else if (had_controls) {
             /* read again over the defaults, so keys the file leaves out are the defaults */
             bind_player1_defaults();
