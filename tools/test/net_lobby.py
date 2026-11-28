@@ -21,6 +21,7 @@ REPO = HERE.parents[1]
 W = lambda n: ',-' * n
 HOST = '-,-,-,down,-,x,-,-,-,-,down,-,x,-,-,-,-,up,-,x' + W(120) + ',start' + W(100) + ',-,-,-,x' * 100
 JOIN = '-,-,-,down,-,x,-,-,-,-,down,-,down,-,x' + W(40) + ',start' + W(100) + ',-,-,-,x' * 100
+JOIN = os.environ.get('NET_JOIN_SCRIPT', JOIN)  # (tests: the joiner's own menu script, e.g. a mods page's Download first)
 JOIN_LAN = W(30) + ',-,-,-,down,-,x,-,-,-,-,x' + W(40) + ',x' + W(40) + ',start' + W(100) + ',-,-,-,x' * 100  # (the LAN browser)
 P1 = ','.join('%d:cross,%d:-' % (v, v + 8) for v in range(3000, 6000, 100))
 P2 = '3050:cross+left,3250:-,3450:cross+right,3650:-,3850:circle,3870:-,4050:cross+up,4250:-'
