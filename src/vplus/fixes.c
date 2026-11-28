@@ -5584,6 +5584,14 @@ static void mode_status_print(CPU *c, int p, int x, int y)
 static int score_text(int p, char *out, size_t n)
 {
     if (getenv("TM2PC_TEST_SCORE") && vp_dm()) { snprintf(out, n < 11 ? n : 11, "%s", getenv("TM2PC_TEST_SCORE")); return 1; } /* tests: this text */
+    if (!vp_dm() && battle_rules() && mem_r8(&M.cpu, SETTINGS_BLOCK) != 2) {
+        /* a Challenge Match's Last Car Standing in split screen: each view its player's lives (the game prints its lives
+         * line in one player's HUD only; KinggzZ's two players had none). As the one view's: the lives after this one */
+        if (settings_video.hud_no_lives || ui_survival() || p < 0 || p >= CARS_HUMANS_MAX) return 0; /* (Survival: one life
+                                                                                                 * always, none shown) */
+        snprintf(out, n, "Lives: %d", life[p].left < 0 ? 0 : life[p].left > 99 ? 99 : life[p].left);
+        return 1;
+    }
     if (!vp_dm()) {
         /* a co-op tournament (mode 2): the game prints the team's lives on player 1's view only (HUD_LIVES_HERE; with
          * portHumanOptions bit 1 every view prints its own); the others here, the same line (decomp request 75 (HIDDEN_AREAS.md)) */
@@ -5872,6 +5880,7 @@ static void hud_extra_print(CPU *c, int p, int x, int right, int big_y, int smal
 }
 /* A time limit's countdown (MM:SS) under the message bar, through the layout (with the message line's group),
  * the HUD's green, a little smaller; under the mode's line when it has one */
+#define BAR_ROW_UP 12 /* the timer's and team scores' row moved up into an empty message bar's place */
 static void timer_print(CPU *c, int p, int x, int y)
 {
     const MatchSetup *m = battle_match();
@@ -5879,6 +5888,8 @@ static void timer_print(CPU *c, int p, int x, int y)
     int sd = sd_seconds_left(); /* (Last Car Standing's sudden death: its countdown) */
     if (!up && sd < 0 && (!vp_dm() || m->time_limit <= 0 || dm_ended)) return;
     if (settings_video.hud_no_messages) return;
+    int hudlay_bar_empty(void); /* hud_layout.c: no words in the bar (not drawn): the row up in its place */
+    if (hudlay_bar_empty()) y -= BAR_ROW_UP;
     uint64_t total = 3600ull * (uint64_t)m->time_limit, gone = vp_gv() - dm_start;
     int secs = up ? vp_survival_seconds() : sd >= 0 ? sd : gone >= total ? 0 : (int)((total - gone + 59) / 60);
     char text[32], st[48];
@@ -5933,6 +5944,8 @@ static void team_score_print(CPU *c, int p, int x, int y)
     int teams = battle_match_teams();
     if (!teams_on() || teams < 2 || settings_video.hud_no_team_score || settings_video.hud_no_messages || ui_survival()) return;
     if (teams > BATTLE_TEAM_COLORS) teams = BATTLE_TEAM_COLORS;
+    int hudlay_bar_empty(void);
+    if (hudlay_bar_empty()) y -= BAR_ROW_UP; /* (as the timer's) */
     const int timer = timer_shown(), font = 2;
     const uint32_t ot = DM_TEXT + 0x660, text = 0x80DF6B80u;
     hudlay_force(G_TM);
@@ -5952,6 +5965,7 @@ static void team_score_print(CPU *c, int p, int x, int y)
         for (uint32_t o = 0; o < 12; o += 4) mem_w32(c, sprites + o, mem_r32(c, GA(0x80181E28u) + o)); /* (font 2's draw mode) */
         guest_call(GA(0x80141938u), ot, 2, 0, 0); /* ClearOTagR */
         guest_call7(GA(0x80113A14u), (uint32_t)font, (uint32_t)tx, (uint32_t)y, sprites, sprites + 12, text, ot);
+        score_dash_raise(sprites + 12, num); /* (a team below 0, a suicide's: its minus raised, as the score line's) */
         guest_call(GA(0x80141A30u), ot + 4, 0, 0, 0); /* DrawOTag */
     }
     vp_font_color_put(font, font_was);

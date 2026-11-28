@@ -29,6 +29,7 @@
 #define MOD_ENDINGS 0x80E63000u /* 32 bytes a character's ending "movie" name: the port's ending page (ui/options.c) */
 #define MOD_FILES 0x80E64000u  /* the skins' files during a load */
 #define MOD_FILES_END 0x81000000u
+static void carsel_inplace_drop(void); /* (below: car select's big models off the carousel, their buffers free) */
 enum { MOD_CARS = 128, NAME_BYTES = 64, TARGET_BYTES = 32, FIRST = 0x20, PROFILE_BYTES = 0xA0 };
 
 static int skin_mod[MOD_CARS], skins = -1; /* mod car m: mods_get(skin_mod[m]) (a skin or a character) */
@@ -364,6 +365,7 @@ void mod_cars_load(int humans)
     int opponents = mem_r8(&M.cpu, S + 5);
     struct { int m; uint32_t tms, tms_n, dmd, dmd_n; } read[16];
     int nread = 0;
+    carsel_inplace_drop(); /* (car select's big models' buffers: MOD_FILES is this load's now) */
     uint32_t at = MOD_FILES;
     for (int car = 0; car < humans + opponents && car < 32; car++) {
         int number;
@@ -427,6 +429,29 @@ static uint32_t read_disc(const char *path, uint32_t at, uint32_t end)
     }
     return size;
 }
+/* A model larger than the slot's copy (128 KB; Joodeh's high-poly cars): read into a buffer of the slot's own and drawn
+ * where it is (decomp request 130, portCarSelLoadInPlace, CAR_PROFILES.md 5.1). The buffers are the top of MOD_FILES,
+ * 320 KB a slot (car select's TMS reads stay under them; a match's mod load comes after car select and drops them first:
+ * carsel_inplace_drop). A buffer must stay unchanged until its slot is loaded again or unloaded. */
+#define CARSEL_BIG_BYTES 0x50000u
+#define CARSEL_BIG(k) (MOD_FILES_END - CARSEL_BIG_BYTES * (uint32_t)(CARSEL_LOADS - (k)))
+static int carsel_inplace[CARSEL_LOADS]; /* (slot k drawn from its buffer) */
+static void carsel_inplace_drop(void) /* every slot drawn from its buffer off the carousel (its buffer free again) */
+{
+    static uint32_t unload = 1;
+    if (unload == 1) unload = port_sym("portCarSelUnload");
+    for (int k = 0; k < CARSEL_LOADS; k++)
+        if (carsel_inplace[k]) {
+            if (unload) guest_call(unload, (uint32_t)k, 0, 0, 0);
+            carsel_inplace[k] = 0;
+        }
+}
+static uint32_t carsel_tms_end(void) /* car select's TMS reads: under the buffers in use */
+{
+    for (int k = 0; k < CARSEL_LOADS; k++)
+        if (carsel_inplace[k]) return CARSEL_BIG(k);
+    return MOD_FILES_END;
+}
 void mod_cars_carsel_frame(void)
 {
     static uint32_t loads = 1, load_fn, sel;
@@ -447,8 +472,11 @@ void mod_cars_carsel_frame(void)
     int vp_team_dark_tooth_file(uint32_t buf, int team); /* vplus/fixes.c: his pink in the team's color */
     if (!loads || !load_fn || !sel || (int)mem_r32(&M.cpu, sel + 4) <= DARK_TOOTH) { /* (not the extended carousel) */
         for (int k = 0; k < CARSEL_LOADS; k++) failed[k] = -1, slot_dt2[k] = 0, slot_team[k] = -1;
+        carsel_inplace_drop();
         return;
     }
+    static uint32_t inplace_fn = 1;
+    if (inplace_fn == 1) inplace_fn = port_sym("portCarSelLoadInPlace");
     for (int k = 0; k < CARSEL_LOADS; k++) {
         int number = carsel_shown(k), dt2 = number == LOOK_DT2;
         if (dt2) number = DARK_TOOTH;
@@ -466,22 +494,37 @@ void mod_cars_carsel_frame(void)
                                                                                                 * player's slot too; his team color:
                                                                                                 * the first player's) */
         uint32_t dmd = slot + CARSEL_DMD, dmd_n, tms = MOD_FILES, tms_n;
+        int big = 0; /* (the DMD in slot k's own buffer: portCarSelLoadInPlace) */
         if (number == DARK_TOOTH) {
             dmd_n = read_disc("\\DMD\\BB.DMD;1", dmd, dmd + CARSEL_DMD_BYTES);
-            tms_n = read_disc("\\TMS\\BB.TMS;1", tms, MOD_FILES_END);
+            tms_n = read_disc("\\TMS\\BB.TMS;1", tms, carsel_tms_end());
             if (tms_n && team >= 0) vp_team_dark_tooth_file(tms, team);
         } else {
             const Mod *mod = mods_get(skin_mod[number - FIRST]);
             int own = mod_car_picture(number, "carselect.dmd", (char[700]){0}, 700);
             dmd_n = read_into(mod->dir, own ? "carselect.dmd" : "car.dmd", dmd, dmd + CARSEL_DMD_BYTES);
-            tms_n = read_into(mod->dir, own ? "carselect.tms" : "car.tms", tms, MOD_FILES_END);
+            /* (slot k's own buffer about to be read into or replaced: off the carousel first) */
+            if (carsel_inplace[k]) {
+                static uint32_t unload = 1;
+                if (unload == 1) unload = port_sym("portCarSelUnload");
+                if (unload) guest_call(unload, (uint32_t)k, 0, 0, 0);
+                carsel_inplace[k] = 0;
+            }
+            tms_n = read_into(mod->dir, own ? "carselect.tms" : "car.tms", tms, carsel_tms_end());
+            if (!dmd_n && tms_n && inplace_fn && tms + tms_n <= CARSEL_BIG(k)) { /* larger than the slot's copy: in place */
+                dmd = CARSEL_BIG(k);
+                dmd_n = read_into(mod->dir, own ? "carselect.dmd" : "car.dmd", dmd, dmd + CARSEL_BIG_BYTES);
+                big = dmd_n != 0;
+            }
         }
         uint32_t index = (uint32_t)number | (dt2 ? 0x10000u : 0u); /* (TM2_CARSEL_DT_PHASE2: the head alone) */
-        int r = dmd_n && tms_n ? (int)guest_call7(load_fn, (uint32_t)k, index, dmd, dmd_n, tms, tms_n, 0) : 0;
+        int r = dmd_n && tms_n ? (int)guest_call7(big ? inplace_fn : load_fn, (uint32_t)k, index, dmd, dmd_n, tms, tms_n, 0) : 0;
+        if (big || r == 1) carsel_inplace[k] = big && r == 1;
         if (r != 1) failed[k] = number + (dt2 << 8) + ((team + 1) << 12);
         else slot_dt2[k] = dt2, slot_team[k] = team;
         if (getenv("TM2PC_MODS_DEBUG") || r != 1)
-            fprintf(stderr, "mods: car select slot %d shows car %d's own model (%u + %u bytes): %d\n", k, number, dmd_n, tms_n, r);
+            fprintf(stderr, "mods: car select slot %d shows car %d's own model (%u + %u bytes%s): %d\n", k, number, dmd_n, tms_n,
+                    big ? ", in place" : "", r);
     }
 }
 
