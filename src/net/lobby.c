@@ -571,6 +571,11 @@ Lobby *lobby_host(uint16_t port, int loopback, const char *server, int count, co
     snprintf(l->view.server, sizeof l->view.server, "%s", server ? server : "");
     l->view.m[0].present = 1;
     l->view.m[0].count = (uint8_t)l->count;
+    if (getenv("TM2PC_TEST_SPECTATE")) { /* tests: the host's players spectators from the start, as a joiner's (1: all) */
+        l->spectate = (int)strtol(getenv("TM2PC_TEST_SPECTATE"), NULL, 0);
+        if (l->spectate == 1) l->spectate = 0xFF;
+        l->view.m[0].spectate = (uint8_t)l->spectate;
+    }
     l->lan = udp_open(lan_port(), loopback ? UDP_LOOPBACK : 0); /* (taken: another server on this PC answers; no listing) */
     l->listing.port = port;
     snprintf(l->listing.name, sizeof l->listing.name, "%s", server ? server : "");
@@ -1064,7 +1069,7 @@ void lobby_poll(Lobby *l, uint32_t now_ms)
     } else if (l->status == LOBBY_IN || l->status == LOBBY_CONNECTING) {
         uint32_t watchers = 0; /* (the spectators' machines: the next host only if no player's is left, session.c) */
         for (int n2 = 0; n2 < SES_MAX_NODES; n2++)
-            if (l->view.m[n2].present && lobby_machine_watches(&l->view.m[n2])) watchers |= 1u << n2;
+            if (l->view.m[n2].present && lobby_node_watches(&l->view.m[n2], n2, lobby_host_node(l))) watchers |= 1u << n2;
         ses_set_watchers(l->ses, watchers);
         int h = ses_host(l->ses);
         if (h != l->host_node) { /* the host left: the machine there longest carries on as the host (session.c) */
@@ -1211,7 +1216,7 @@ void lobby_start(Lobby *l, uint32_t seed, int delay, const int8_t car[SES_MAX_NO
     memset(s.first, 0xFF, sizeof s.first);
     int h = 0;
     for (int n = 0; n < SES_MAX_NODES; n++) /* (a spectators' machine: none of the start's players; it watches) */
-        if (l->view.m[n].present && l->view.m[n].count && !lobby_machine_watches(&l->view.m[n])) {
+        if (l->view.m[n].present && l->view.m[n].count && !lobby_node_watches(&l->view.m[n], n, lobby_host_node(l))) {
             for (int i = 0; i < l->view.m[n].count; i++) /* (a split screen's spectators: a car each, parked out) */
                 if (lobby_player_spectates(&l->view.m[n], i) && h + i < 32) s.spec |= 1u << (h + i);
             s.first[n] = (uint8_t)h;

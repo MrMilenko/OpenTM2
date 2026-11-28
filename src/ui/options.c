@@ -3913,9 +3913,9 @@ static void net_player_rows(void)
                                                        * back to the lobby, the "?" there; the user's 2026-11-01) */
         rows[row_count - 1].act = ACT_LOBBY_RANDOM;
         rows[row_count - 1].arg = p;
-        /* (each of this PC's players their own, a split screen's too; the host's first player plays: after the car's
-         * rows, the page's first row the car select as before) */
-        if (netplay_lobby() && c->local >= 1 && c->local <= 4 && !(lobby_is_host(netplay_lobby()) && c->local == 1))
+        /* (each of this PC's players their own, a split screen's too, the host's too: parked out each round, the match
+         * still theirs to run; after the car's rows, the page's first row the car select as before) */
+        if (netplay_lobby() && c->local >= 1 && c->local <= 4)
             add_choice("Spectate", "On: watch every match instead of playing (no car, no team, not on the scoreboard). "
                        "Off: play from the next match.", get_net_spectate, set_net_spectate, c->local - 1, onoff_values, 2);
         if (c->local >= 1 && c->local <= 2) { /* (the user's 2026-11-01: your controls from the lobby) */
@@ -4011,7 +4011,7 @@ static int net_host_start(void)
     int humans = 0, players = 0;
     for (int n = 0; n < SES_MAX_NODES; n++) /* (in the start's order: a spectators' machine none, as lobby_start; a split
                                              * screen's spectator a car all the same, parked out each round) */
-        for (int i = 0; v->m[n].present && !lobby_machine_watches(&v->m[n]) && i < v->m[n].count; i++, humans++) {
+        for (int i = 0; v->m[n].present && !lobby_node_watches(&v->m[n], n, lobby_host_node(l)) && i < v->m[n].count; i++, humans++) {
             if (humans < SES_MAX_NODES) cars[humans] = n == lobby_node(l) ? (int8_t)net_car[i] : v->m[n].p[i].car;
             players += !lobby_player_spectates(&v->m[n], i);
         }
@@ -4041,7 +4041,7 @@ static int net_host_start(void)
         unsigned char ids[SES_MAX_NODES][8];
         int map[PROFILE_SAVE_PLAYERS], h = 0;
         for (int n = 0; n < SES_MAX_NODES; n++)
-            for (int i = 0; v->m[n].present && !lobby_machine_watches(&v->m[n]) && i < v->m[n].count && h < SES_MAX_NODES; i++, h++) {
+            for (int i = 0; v->m[n].present && !lobby_node_watches(&v->m[n], n, lobby_host_node(l)) && i < v->m[n].count && h < SES_MAX_NODES; i++, h++) {
                 snprintf(names[h], sizeof names[h], "%s", v->m[n].p[i].name);
                 memcpy(ids[h], v->m[n].p[i].online_id, 8);
             }

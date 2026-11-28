@@ -53,6 +53,10 @@ static inline int lobby_machine_watches(const LobbyMachine *m)
     unsigned all = m->count ? (1u << m->count) - 1u : 0u;
     return m->count && (m->spectate & all) == all;
 }
+/* machine n of a lobby whose host is node host: watching (in no match's start). Never the host's: it is the match the
+ * others follow, so a spectating host's players are parked out each round as a split screen's spectators (a car each,
+ * no team, not on the scoreboard; the user's 2026-11-27) */
+static inline int lobby_node_watches(const LobbyMachine *m, int n, int host) { return n != host && lobby_machine_watches(m); }
 static inline int lobby_player_spectates(const LobbyMachine *m, int i) { return i >= 0 && i < 8 && ((m->spectate >> i) & 1); }
 
 /* this PC's continent (lobby_region: its Windows region's country, as a continent; "" not known) and platform */
