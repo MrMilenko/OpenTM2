@@ -1246,7 +1246,7 @@ static void frame_body(void)
                           * machine (made at a confirmed step), and while the next step ends the round with an input
                           * before it still a prediction (every machine ends it at the same step: decomp 15.4)) */
             rb_set_window(ses_rollback(ng.ses), ses_state_owed(ng.ses) || end_due_predicted() ? 0 : ng.window);
-        { int ui_net_lag_wait(void); ses_set_fill_ms(ng.ses, ui_net_lag_wait() ? 150 : 0); } /* (Laggy players: the host's) */
+        { int ui_net_lag_wait(void); ses_set_fill_ms(ng.ses, ui_net_lag_wait() ? -1 : 0); } /* (Laggy players: the host's; WAIT: never decided) */
         ses_step(ng.ses, local, now_ms());
         if (ng.node == ses_host(ng.ses)) /* (the others' notice: the host holds the match for a machine's re-sync, not its link) */
             ses_set_away(ng.ses, ses_resync_node(ng.ses) >= 0 ? SES_AWAY_RESYNC : SES_AWAY_NONE);

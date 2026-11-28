@@ -9,8 +9,8 @@ enum { MAGIC = 0x4E54, P_INPUT = 1, P_REL = 2, P_HASH = 3, P_VOICE = 4, P_BYE = 
 enum { R_SLOT = 1, R_NODE = 2, R_STATE = 3, R_JOIN = 4, R_CHAT = 5, R_VOTE_START = 6, R_VOTE = 7, R_VOTE_TALLY = 8,
        R_KICK_VOTE = 9, R_KICK_STATE = 10, R_KICKED = 11, R_APP = 12, R_BASE = 13, R_BASE_ASK = 14,
        R_FILL = 15 }; /* reliable messages */
-/* (host) Laggy players: WAIT, the host held on a late machine's slot this long before it decides its inputs (its last
- * input repeated: host_fill); PLAY ON (the default, ses_set_fill_ms 0): at once. TM2PC_NET_NO_FILL=1: wait as before */
+/* (host) a late machine: the host decides its inputs (its last input repeated: host_fill) at once with Laggy players: PLAY
+ * ON (the default, ses_set_fill_ms 0), after this long with a wait given, never with WAIT (-1). TM2PC_NET_NO_FILL=1: never */
 enum { FILL_MS = 150 };
 enum { BASE_MAX = 131072 }; /* a machine's base (ses_send_base): the game's block hashes of its own state */
 enum { RUN_MAX = 32, ACKS_MAX = 128, ACK_QUEUE = 1024, HOLD_MAX = 256, CHUNK = 1000, RTO_MS = 150, RTO_MAX = 1500,
@@ -787,7 +787,7 @@ static void host_fill(Session *s, uint32_t now_ms)
     if (off < 0) off = getenv("TM2PC_NET_NO_FILL") != NULL;
     int32_t now = rb_now(s->rb);
     int w = rb_window(s->rb);
-    if (off || w <= 0) return;
+    if (off || w <= 0 || s->fill_ms < 0) return; /* (Laggy players: WAIT, the match waits for them, as before) */
     uint32_t mine = ses_local_slots(s);
     for (int i = 0; i < RB_MAX_SLOTS; i++) {
         int32_t a, b;
@@ -1074,7 +1074,7 @@ int ses_checksum(const Session *s, int32_t step, uint32_t *out)
     if (s->host != s->node && step - 1 > s->host_has) return 0;
     return rb_checksum(s->rb, step, out);
 }
-void ses_set_fill_ms(Session *s, int ms) { s->fill_ms = ms < 0 ? 0 : ms; }
+void ses_set_fill_ms(Session *s, int ms) { s->fill_ms = ms < 0 ? -1 : ms; }
 void ses_on_events(Session *s, const SesEvents *ev) { s->ev = *ev; }
 void ses_set_away(Session *s, int away) { s->away_self = away & 3; }
 int ses_resync_node(const Session *s)

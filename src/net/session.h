@@ -67,7 +67,7 @@ void ses_bye(Session *s); /* this machine leaving: the others told at once */
 void ses_receive(Session *s, int from, const void *data, int len, uint32_t now_ms);
 int ses_step(Session *s, const RbInput local[RB_MAX_SLOTS], uint32_t now_ms); /* each step tick: steps run (0-3) */
 /* (host) Laggy players: how long the host waits on a late machine before deciding its inputs (0: PLAY ON, at once, the
- * default; WAIT: 150) */
+ * default; -1: WAIT, never: the match waits for it) */
 void ses_set_fill_ms(Session *s, int ms);
 /* a step's final hash here (rb_checksum, and on a machine the host's decisions over its own slots in): 1 set */
 int ses_checksum(const Session *s, int32_t step, uint32_t *out);
