@@ -13363,6 +13363,14 @@ static void carsel_live_begin(int split, int n)
             cs2[p].car = lobby_car[p];
         cs2[p].prev = 0xFFFF;
     }
+    if (getenv("TM2PC_TEST_CARSEL_CARS")) { /* tests: each player's starting car, "14,14" (both on Dark Tooth) */
+        const char *q = getenv("TM2PC_TEST_CARSEL_CARS");
+        for (int p = 0; p < cl.n && *q; p++) {
+            cs2[p].car = atoi(q);
+            q += strcspn(q, ",");
+            if (*q) q++;
+        }
+    }
     cl.p2_tick = 600 - 24;
     if (getenv("TM2PC_TRAILER")) p34_ticks[0] = p34_ticks[2] = p34_ticks[3] = 600 - 24; /* (trailer footage: TM2PC_CARSEL_P3_SCRIPT / P4 from
                                                                          * their start, as player 2's; the tests' baselines as they were) */
@@ -14238,9 +14246,31 @@ static void team_walk(CPU *c, uint32_t node, uint16_t from, uint16_t to, int dep
     }
     for (int i = 0; i < n && i < 64; i++) team_walk(c, mem_r32(c, kids + 4u * (uint32_t)i), from, to, depth + 1);
 }
+/* Dark Tooth on the carousel (decomp request 71, CAR_PROFILES.md 5-7): each player's view draws the truck its own load
+ * slot holds (vplus/mod_cars.c loads player p's into slot p: his look, his team color), the carousel's one child for him
+ * pointed at it for that player's draw and put back after */
+static uint32_t dt_child_at, dt_child_was;
+static void dt_child_begin(CPU *c, uint32_t select, int car, int p)
+{
+    static uint32_t loads = 1;
+    if (loads == 1) loads = port_sym("portCarSelLoads");
+    dt_child_at = 0;
+    if (!loads || car != 14 || p < 0 || p > 3 || !select || mem_r8(c, select) != 9 || mem_r8(c, select + 6) <= 14) return;
+    uint32_t slot = loads + 0x203C0u * (uint32_t)p, model = mem_r32(c, slot + 0x3B8);
+    if ((int32_t)mem_r32(c, slot) != 14 || !model) return; /* (this player's slot: not him; the child as it is) */
+    dt_child_at = select + 0x10 + 4u * 14;
+    dt_child_was = mem_r32(c, dt_child_at);
+    mem_w32(c, dt_child_at, model);
+}
+static void dt_child_end(CPU *c)
+{
+    if (dt_child_at) mem_w32(c, dt_child_at, dt_child_was);
+    dt_child_at = 0;
+}
 static void team_paint_begin(CPU *c, uint32_t select, int car, int p)
 {
     team_npatched = 0;
+    dt_child_begin(c, select, car, p);
     if (!carsel_teams() || car < 0 || car > 13 || !select || mem_r8(c, select) != 9) return;
     int team = battle_match()->player_team[p & 1] % 4;
     if (team_row[p & 1].car != car || team_row[p & 1].team != team) { /* the row: this car in this team's colors */
@@ -14261,6 +14291,7 @@ static void team_paint_end(CPU *c)
 {
     for (int i = 0; i < team_npatched; i++) mem_w16(c, team_patched[i], team_patched_from); /* the car's own row again */
     team_npatched = 0;
+    dt_child_end(c);
 }
 static void team_cycle(int p) /* Triangle: the player's next team */
 {
