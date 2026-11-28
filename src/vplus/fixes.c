@@ -7029,8 +7029,11 @@ static int duo_player_out(int i)
     fprintf(stderr, "lives: player %d is out\n", i + 1);
     int humans = (int)mem_r32(&M.cpu, GA(0x80181014u)), others = 0;
     for (int o = 0; o < humans && o < CARS_HUMANS_MAX; o++) others |= o != i && !coop_out[o];
-    if (others) watch_at[i] = vp_gv() + death_delay; /* another player still in: their wreck, then their view follows the
-                                                       * drivers in (X next, O back) */
+    (void)others;
+    /* their wreck, then their view follows the drivers in (X next, O back): the last player out too (KinggzZ's: both
+     * players out and the computer cars playing on, only the first one out watched; the other view stayed on its wreck
+     * and HUD). A match that ends now clears it (the round's start) */
+    watch_at[i] = vp_gv() + death_delay;
     return 1;
 }
 /* online (net/game_tm2.c): human h's machine left the match; at the same step on every machine, its car out for good:
