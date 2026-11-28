@@ -90,6 +90,7 @@ struct Session {
     uint32_t fill_since[RB_MAX_SLOTS]; /* (host) since when the host has been held on this slot's inputs (0: not held) */
     int fill_logged;
     int fill_ms;                   /* (host) the wait before it decides (0: none; ses_set_fill_ms) */
+    int fwd_due;                   /* (host) a machine's new inputs taken in since the last send: forwarded at once (ses_forward) */
     uint32_t migrate_ms, departed; /* (a new host) the slots of the host that left: ended once the inputs are in */
     uint32_t send_all_until;       /* (a machine, the host moved) every slot's inputs to the new host until then */
     uint32_t offer;                /* (host) slots a joining machine may take */
@@ -705,7 +706,7 @@ void ses_receive(Session *s, int from, const void *data, int len, uint32_t now_m
                 RbInput in;
                 memcpy(&in, q, sizeof in);
                 q += sizeof in;
-                rb_remote_input(s->rb, slot, start + k, in);
+                if (rb_remote_input(s->rb, slot, start + k, in) && is_host) s->fwd_due = 1;
             }
         }
     } else if (type == P_REL && end - q >= 4) {
@@ -1160,6 +1161,18 @@ void ses_on_voice(Session *s, SesVoiceFn fn, void *ctx)
     s->voice_ctx = ctx;
 }
 
+/* (host, every VBlank: net/game_tm2.c netplay_poll) a machine's new inputs to the others now, not after the host's own next
+ * step: a step (up to 50 ms) less on every input between two players who are not the host (decomp-free: the same inputs,
+ * sooner; build/roadkill_netplay_report.md idea 1). TM2PC_NET_NO_FORWARD=1: as before (tests) */
+void ses_forward(Session *s, uint32_t now_ms)
+{
+    static int off = -1;
+    if (off < 0) off = getenv("TM2PC_NET_NO_FORWARD") != NULL;
+    if (off || !s->fwd_due || s->host != s->node) return;
+    s->fwd_due = 0;
+    for (int n = 0; n < SES_MAX_NODES; n++)
+        if (n != s->node && s->peer[n].present) send_to(s, n, now_ms);
+}
 void ses_send_voice(Session *s, uint16_t seq, const uint8_t *data, int len, uint32_t now_ms)
 {
     uint8_t pkt[PACKET_MAX], *q = head(s, pkt, P_VOICE, s->node);
