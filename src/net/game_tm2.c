@@ -1644,7 +1644,6 @@ void netplay_poll(void) /* each VBlank and each menu frame: the server's packets
             ses_set_away(ng.ses, killcam_replaying ? SES_AWAY_REPLAY : SES_AWAY_BETWEEN);
         if (now_ms() - sent >= 100) { sent = now_ms(); ses_send(ng.ses, sent); }
     }
-    if (ng.on && ng.ses) ses_forward(ng.ses, now_ms()); /* (host: a machine's new inputs to the others at once) */
     if (lan) lobby_lan_results(lan, NULL, 0);
 }
 void netplay_lan_search(void)

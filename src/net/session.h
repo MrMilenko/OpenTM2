@@ -72,7 +72,6 @@ void ses_set_fill_ms(Session *s, int ms);
 /* a step's final hash here (rb_checksum, and on a machine the host's decisions over its own slots in): 1 set */
 int ses_checksum(const Session *s, int32_t step, uint32_t *out);
 void ses_send(Session *s, uint32_t now_ms); /* after each tick: the packets for every machine */
-void ses_forward(Session *s, uint32_t now_ms); /* (host) new inputs from a machine to the others now */
 
 /* lockstep: one step a call, only once every slot's input is here (the game's loop is the clock; no prediction) */
 void ses_set_lockstep(Session *s, int on);
