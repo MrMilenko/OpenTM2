@@ -1203,7 +1203,9 @@ static void frame_body(void)
                     }
                     if (who >= 0 && !many) snprintf(line, sizeof line, "Waiting for %s to load the match.", v->m[who].count ? v->m[who].p[0].name : "a player");
                     else snprintf(line, sizeof line, "Waiting for the others to load the match.");
-                } else if (lost_n == 1) snprintf(line, sizeof line, "Connection trouble: waiting for %s.", NAME_OF(lost));
+                } else if (lost_n == 1 && lost == h) snprintf(line, sizeof line, "Waiting for the host's connection..."); /* (the
+                    * host lagging: no one decides for it; the players told it is the host's link, not theirs) */
+                else if (lost_n == 1) snprintf(line, sizeof line, "Connection trouble: waiting for %s.", NAME_OF(lost));
                 else if (lost_n > 1 && lost_n == others) snprintf(line, sizeof line, "Connection trouble: waiting for everyone.");
                 else if (lost_n > 1) snprintf(line, sizeof line, "Connection trouble: waiting for %s and %d more.", NAME_OF(lost), lost_n - 1);
                 else if (why > 0 && who >= 0) {
@@ -1244,6 +1246,7 @@ static void frame_body(void)
                           * machine (made at a confirmed step), and while the next step ends the round with an input
                           * before it still a prediction (every machine ends it at the same step: decomp 15.4)) */
             rb_set_window(ses_rollback(ng.ses), ses_state_owed(ng.ses) || end_due_predicted() ? 0 : ng.window);
+        { int ui_net_lag_wait(void); ses_set_fill_ms(ng.ses, ui_net_lag_wait() ? 150 : 0); } /* (Laggy players: the host's) */
         ses_step(ng.ses, local, now_ms());
         if (ng.node == ses_host(ng.ses)) /* (the others' notice: the host holds the match for a machine's re-sync, not its link) */
             ses_set_away(ng.ses, ses_resync_node(ng.ses) >= 0 ? SES_AWAY_RESYNC : SES_AWAY_NONE);

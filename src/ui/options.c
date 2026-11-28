@@ -2451,6 +2451,8 @@ static struct {
     int mode;                       /* a joined server's game mode (MODE_x) */
     const char *type;               /* and game type */
     char password[LOBBY_PASSWORD];  /* (host) a private server's: needed to join it (Swampus's "where do I enter the password") */
+    int lag_wait;                   /* (host) Laggy players: 0 PLAY ON (the host decides a late player's steps at once), 1 WAIT
+                                     * (a short pause first: net/session.c host_fill); the host's machine alone uses it */
 } net_server = {"", 0, NET_GAME_CHALLENGE, 8, 15, 1, 0, 1, 1, 0, 0, 0, 0, 0, NULL, ""};
 static char net_join_where[64], net_join_password[LOBBY_PASSWORD]; /* a private server's join: where, the password typed */
 static char net_last_join[64];        /* the address last joined (a refusal for its password: typed, then again) */
@@ -2565,7 +2567,8 @@ static char net_text[4][48];        /* rows' values */
 static const char *const net_text_ptr[2] = {net_text[0], net_text[2]};
 static const char *const net_blank[1] = {""};
 enum { NS_MAX_PLAYERS, NS_BOTS, NS_REPLACE, NS_VISIBILITY, NS_VOICE, NS_TOUR_DIFFICULTY, NS_FIXED_CPUS, NS_TEAM_MODE, NS_KILL_CAM,
-       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS };
+       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS, NS_LAG };
+int ui_net_lag_wait(void); /* (net/game_tm2.c: the host's Laggy players) */
 /* A Challenge Match's slots (the user's, 2026-11-11): Slots (2-16) = Human only + CPU only + CPU / Open, always. As the
  * server has them: CPU only = fixed_cpus, CPU / Open = bots (a player joining takes one, Human only first), the players'
  * room max_players = Human only + CPU / Open. Human only at least 1 (the host), the room at least 2. Changing one row:
@@ -2630,6 +2633,7 @@ static void net_slots_total(int t)
     net_slots_put(x);
 }
 static int net_host_kill_cam = -1; /* (a joiner) the host's final kill cam (0 off, 1-3 shots; -1: not known) */
+int ui_net_lag_wait(void) { return net_server.lag_wait; }
 int ui_net_kill_cam(void) { return net_in_server && !net_server.host ? net_host_kill_cam : -1; } /* (vplus.c: online, the host's) */
 static int get_net_server(int a)
 {
@@ -2642,6 +2646,7 @@ static int get_net_server(int a)
     case NS_FIXED_CPUS: return net_server.fixed_cpus;
     case NS_TEAM_MODE: return net_server.team_mode;
     case NS_KILL_CAM: return vp_value(VP_FINAL_KILL_CAM) & 3; /* (the host's own Vanilla Plus setting: one for everyone) */
+    case NS_LAG: return net_server.lag_wait;
     case NS_TOUR_LOAD: return net_tour_slot;
     case NS_TOUR_MODE: return net_tour_custom ? 2 : net_tour_loading;
     case NS_SLOTS: { int x[3]; net_slots_get(x); return x[0] + x[1] + x[2] - 2; }
@@ -2675,6 +2680,7 @@ static void set_net_server(int a, int v)
     case NS_FIXED_CPUS: net_slots_set(SLOT_CPU, v); rebuild_page = 1; break; /* (the slots' total kept) */
     case NS_TEAM_MODE: net_server.team_mode = v; break;
     case NS_KILL_CAM: vp_set(VP_FINAL_KILL_CAM, v); changed |= SAVE_VPLUS; break;
+    case NS_LAG: net_server.lag_wait = v; break;
     case NS_TOUR_LOAD: /* (a save: its difficulty too) */
         net_tour_slot = v;
         if (net_tour_save_loaded()) net_server.tour_difficulty = net_tour_save_loaded()->difficulty % 3;
@@ -3603,6 +3609,9 @@ static void net_host_rows(void)
     static const char *const kill_cam_values[4] = {"OFF", "1 SHOT", "2 SHOTS", "3 SHOTS"};
     add_choice("Kill cam", "The last kill of a match replayed before the results, for everyone on the server.", get_net_server,
                set_net_server, NS_KILL_CAM, kill_cam_values, 4);
+    static const char *const lag_values[2] = {"PLAY ON", "WAIT"};
+    add_choice("Laggy players", "PLAY ON: the match never stops for a lagging player; their car keeps its last move. WAIT: a "
+               "short pause first.", get_net_server, set_net_server, NS_LAG, lag_values, 2);
     static const char *const team_mode_values[2] = {"PLAYERS CHOOSE", "AUTO-BALANCE"};
     add(ROW_HEADER, "Slots", NULL);
     const char *coop = "Co-op Tournament and Survival: the game's own computer cars.";
