@@ -219,7 +219,11 @@ static void fix_update(int p) /* the last frame's measures into the corrections 
     if (m->radar_top < 1e8f && m->bar_top < 1e8f) NUDGE(fix[p].tm, m->radar_top - m->bar_top);
     /* the feed's top: the radar's (its corner), else 2 units under the bar or the mirror */
     int fm = fix[p].mode;
-    float want = fm == 1 ? m->radar_top : fm == 2 && m->bar_bot > -1e8f ? m->bar_bot + 2
+    /* (under the bar: below the timer's row too while it is in use, as hudlay_feed_top; lined up with the bar's bottom
+     * alone, a bar with words (King of the Hill's) put the feed back over the timer and team scores: KinggzZ's) */
+    int vp_hud_row_under_bar(void);
+    float row = fm == 2 && vp_hud_row_under_bar() ? 12 * (lay.scale[G_TR] > 0 ? lay.scale[G_TR] : 1) : 0;
+    float want = fm == 1 ? m->radar_top : fm == 2 && m->bar_bot > -1e8f ? m->bar_bot + 2 + row
                : fm == 3 ? (lay.src == 0 ? (m->fix_bot > -1e8f ? m->fix_bot + 2 : 1e9f) : lay.my + lay.mh + 2) : 1e9f;
     if (want < 1e8f && m->feed_top < 1e8f) NUDGE(fix[p].feed, want - m->feed_top);
     /* the score line's letters (their cell has a blank row or so under the letters) level with the box's bottom */
