@@ -413,6 +413,78 @@ def baseline_check(name, got):
     return ok
 
 
+SYNC_DIRS = ('fonts', 'mods', 'music', 'ui', 'art')
+SYNC_FILES_GLOB = 'notice_*.bmp'
+
+
+def sync_dev(dst, exe):
+    """a second dev folder made like build/port-dev for a job: the run's data (copied when its size or time differs), the
+    exe under test, the profiles' fixtures; files only there are left as they are"""
+    dst.mkdir(parents=True, exist_ok=True)
+    def copy(src, to):
+        if not to.exists() or to.stat().st_size != src.stat().st_size or int(to.stat().st_mtime) != int(src.stat().st_mtime):
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, to)
+    for d in SYNC_DIRS:
+        if (DEV / d).is_dir():
+            for f in (DEV / d).rglob('*'):
+                if f.is_file():
+                    copy(f, dst / f.relative_to(DEV))
+    for f in DEV.glob(SYNC_FILES_GLOB):
+        copy(f, dst / f.name)
+    copy(DEV / exe, dst / exe)
+    (dst / 'profiles').mkdir(exist_ok=True)
+    for p in ('CBTest', 'Caesar', 'Fresh', 'Player'):
+        if (FIX / (p + '.ini')).exists():
+            shutil.copyfile(FIX / (p + '.ini'), dst / 'profiles' / (p + '.ini'))
+    shutil.copyfile(FIX / 'tm2pc.ini', dst / 'tm2pc.ini')
+
+
+def run_jobs(args, names):
+    """--jobs N: the scenarios split over N workers (the longest first, each to the least loaded), each worker this
+    script with --only in its own dev folder (CB_DEV); their lines gathered in the scenarios' order"""
+    FIX.mkdir(parents=True, exist_ok=True)
+    for f in ('CBTest.ini', 'Caesar.ini', 'Fresh.ini', 'Player.ini'):
+        if not (FIX / f).exists() and (DEV / 'profiles' / f).exists():
+            shutil.copyfile(DEV / 'profiles' / f, FIX / f)
+    if not (FIX / 'tm2pc.ini').exists():
+        shutil.copyfile(DEV / 'tm2pc.ini', FIX / 'tm2pc.ini')
+    n = max(1, min(args.jobs, len(names)))
+    folders = [DEV] + [REPO / 'build' / ('port-dev%d' % k) for k in range(2, n + 1)]
+    for f in folders[1:]:
+        sync_dev(f, args.b)
+    load, parts = [0] * n, [[] for _ in range(n)]
+    for name in sorted(names, key=lambda s: -SCENARIOS[s][0]):
+        k = load.index(min(load))
+        parts[k].append(name)
+        load[k] += SCENARIOS[name][0]
+    t0 = time.time()
+    procs = []
+    for k in range(n):
+        if not parts[k]:
+            continue
+        e = dict(os.environ, CB_DEV=str(folders[k].resolve()), CB_OUT=str(OUT.resolve()))
+        cmd = [sys.executable, str(Path(__file__).resolve()), '--record' if args.record else '--check', '--b', args.b,
+               '--only', ','.join(parts[k])]
+        procs.append(subprocess.Popen(cmd, env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
+        print('job %d (%s): %s' % (k + 1, folders[k].name, ', '.join(parts[k])), flush=True)
+    lines = {}
+    for p in procs:
+        out, _ = p.communicate()
+        for l in out.splitlines():
+            w = l.split()
+            if w and w[0] in names:
+                lines[w[0]] = l
+    bad = 0
+    for name in names:
+        l = lines.get(name, '%-14s FAIL  no result (its job stopped)' % name)
+        print(l)
+        bad += ' FAIL' in l
+    print('%d of %d scenarios equal (%.0f min, %d jobs); logs and shots in %s' % (len(names) - bad, len(names),
+          (time.time() - t0) / 60, n, OUT))
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--a', default='tm2pc.exe')
@@ -422,7 +494,12 @@ def main():
     ap.add_argument('--b-only', action='store_true', help='run only b (measurements, the hybrid alone)')
     ap.add_argument('--record', action='store_true', help='run b and save its results as the baselines (tests/baselines)')
     ap.add_argument('--check', action='store_true', help='run b and compare it with the baselines')
+    ap.add_argument('--jobs', type=int, default=1, help='--check / --record: N scenarios at once, each in its own dev '
+                    'folder (build/port-dev, port-dev2 ... port-devN, synced from build/port-dev first)')
     args = ap.parse_args()
+    if args.jobs > 1 and (args.check or args.record):
+        names = args.only.split(',') if args.only else BASELINE_SET.split(',')
+        sys.exit(run_jobs(args, names))
     if args.list:
         for k, (s, v, _, _) in SCENARIOS.items():
             print('%-11s %4d s, shot at VBlank %s' % (k, s, v))
