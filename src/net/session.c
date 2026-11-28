@@ -7,7 +7,11 @@
 
 enum { MAGIC = 0x4E54, P_INPUT = 1, P_REL = 2, P_HASH = 3, P_VOICE = 4, P_BYE = 5 }; /* packets */
 enum { R_SLOT = 1, R_NODE = 2, R_STATE = 3, R_JOIN = 4, R_CHAT = 5, R_VOTE_START = 6, R_VOTE = 7, R_VOTE_TALLY = 8,
-       R_KICK_VOTE = 9, R_KICK_STATE = 10, R_KICKED = 11, R_APP = 12, R_BASE = 13, R_BASE_ASK = 14 }; /* reliable messages */
+       R_KICK_VOTE = 9, R_KICK_STATE = 10, R_KICKED = 11, R_APP = 12, R_BASE = 13, R_BASE_ASK = 14,
+       R_FILL = 15 }; /* reliable messages */
+/* (host) a machine's inputs this late (the host held on its slot this long): the host decides them, its last input
+ * repeated, and the others play on (host_fill). TM2PC_NET_NO_FILL=1: wait as before */
+enum { FILL_MS = 150 };
 enum { BASE_MAX = 131072 }; /* a machine's base (ses_send_base): the game's block hashes of its own state */
 enum { RUN_MAX = 32, ACKS_MAX = 128, ACK_QUEUE = 1024, HOLD_MAX = 256, CHUNK = 1000, RTO_MS = 150, RTO_MAX = 1500,
        PACKET_MAX = 1400, PEND_MAX = 128,
@@ -31,6 +35,8 @@ typedef struct {
     uint32_t slots;
     uint32_t heard_ms;
     int32_t known[RB_MAX_SLOTS];   /* what it reported knowing (inputs through, per slot) */
+    uint32_t fill_sent;            /* (host) R_FILL messages sent to it (its packets say how many: the hash gate) */
+    uint32_t fill_got;             /* R_FILL messages that came from it (a host)*/
     int32_t now;                   /* its step, when last heard */
     uint32_t now_ms;
     RelOut *out;                   /* the reliable messages not acked yet */
@@ -81,6 +87,8 @@ struct Session {
     int behind;                    /* (one_step) this machine 2 steps or more behind the host's: the game may catch up */
     uint16_t magic;                /* MAGIC, or with a match's tag (ses_set_tag): another match's packets dropped */
     uint32_t watchers;             /* the machines of spectators (ses_set_watchers): a new host only if no other is left */
+    uint32_t fill_since[RB_MAX_SLOTS]; /* (host) since when the host has been held on this slot's inputs (0: not held) */
+    int fill_logged;
     uint32_t migrate_ms, departed; /* (a new host) the slots of the host that left: ended once the inputs are in */
     uint32_t send_all_until;       /* (a machine, the host moved) every slot's inputs to the new host until then */
     uint32_t offer;                /* (host) slots a joining machine may take */
@@ -89,6 +97,9 @@ struct Session {
     NetGame game;
     Peer peer[SES_MAX_NODES];
     int32_t next_hash;             /* (clients) the next step whose hash goes to the host */
+    int32_t host_has;              /* (clients) the host's decisions over this machine's own slots are all here through this
+                                    * step: a hash only of steps up to it (host_fill: a step the host decided otherwise
+                                    * would make this machine's hash of it differ, a desync each lag spike) */
     int32_t state_based;           /* (clients) the step of the host's state last put in place (-1 none): its hashes say so */
     struct { int node; int32_t step; uint32_t sum; } pend[PEND_MAX]; /* (host) hashes waiting for the host's own */
     int pend_n;
@@ -334,7 +345,21 @@ static void handle_rel(Session *s, int from, const uint8_t *m, int len, uint32_t
 {
     const uint8_t *q = m;
     int kind = (int)g8(&q);
-    if (kind == R_SLOT && len >= 10) {
+    if (kind == R_FILL && len >= 7) { /* the host decided these steps of this machine's slot (it was too late) */
+        int slot = (int)g8(&q);
+        int32_t start = (int32_t)g32(&q);
+        int count = (int)g8(&q), changed = 0;
+        for (int k = 0; k < count && (int)(q - m) + (int)sizeof(RbInput) <= len; k++) {
+            RbInput in;
+            memcpy(&in, q, sizeof in);
+            q += sizeof in;
+            changed += rb_override_input(s->rb, slot, start + k, in);
+        }
+        s->st.fills_got += count;
+        s->peer[from].fill_got++;
+        if (changed && !(s->fill_logged++ & 63)) fprintf(stderr, "session: this machine was late: the host decided slot %d's steps %d-%d\n", slot, start,
+                             start + count - 1);
+    } else if (kind == R_SLOT && len >= 10) {
         int slot = (int)g8(&q);
         int32_t a = (int32_t)g32(&q), b = (int32_t)g32(&q);
         rb_slot_interval(s->rb, slot, a, b);
@@ -641,9 +666,9 @@ void ses_receive(Session *s, int from, const void *data, int len, uint32_t now_m
         if (is_host || from == s->host) node_left(s, from, now_ms);
         return;
     }
-    if (type == P_INPUT && end - q >= 4 + 10 + 4 + 4 * RB_MAX_SLOTS + 2) {
+    if (type == P_INPUT && end - q >= 4 + 10 + 4 + 4 + 4 * RB_MAX_SLOTS + 2) {
         int32_t its_now = (int32_t)g32(&q);
-        uint32_t its_ts = g32(&q), echo = g32(&q), held = g16(&q), away = g32(&q);
+        uint32_t its_ts = g32(&q), echo = g32(&q), held = g16(&q), away = g32(&q), fills = g32(&q);
         if (is_host) p->away = (int)(away >> (2 * from)) & 3; /* (a machine: its own) */
         else if (from == s->host) s->away_all = away;         /* (the host: everyone's) */
         p->echo_ts = its_ts;
@@ -660,10 +685,14 @@ void ses_receive(Session *s, int from, const void *data, int len, uint32_t now_m
             if (p->now > 0 && !p->first_now) p->first_now = p->now;
             else if (p->first_now && p->now >= p->first_now + 2) p->played = 1;
         }
+        int32_t has = RB_NEVER; /* (from the host: its inputs of this machine's own slots, with every decision of them here) */
+        uint32_t own = ses_local_slots(s);
         for (int i = 0; i < RB_MAX_SLOTS; i++) {
             int32_t k = (int32_t)g32(&q);
             if (newer || k > p->known[i]) p->known[i] = k; /* (the latest: it falls when a slot comes back in) */
+            if ((own >> i) & 1 && k < has) has = k;
         }
+        if (from == s->host && !is_host && fills == p->fill_got && newer && has > s->host_has) s->host_has = has;
         int na = (int)g8(&q);
         for (int i = 0; i < na && end - q >= 2; i++) rel_acked(p, (uint16_t)g16(&q), now_ms);
         int runs = end - q >= 1 ? (int)g8(&q) : 0;
@@ -743,6 +772,57 @@ static int resync_held(Session *s)
         else if (!out) p->resync_wait = 0;
     }
     return held;
+}
+
+/* (host) a machine too late: the host held on one of its slots more than FILL_MS (its inputs further behind than the
+ * rollback window). The host decides that slot's steps it needs, its last input repeated (the prediction the others
+ * would make), as the real inputs: the others get them as any (send_to), the slot's own machine as R_FILL (over its
+ * own; it steps again). Every machine the same inputs, so the same game; the late player alone sees their car
+ * corrected, and their own inputs for those steps are gone. The others play on instead of waiting (build/
+ * opence_chupathingy_netplay_report.md: a late machine slows only itself) */
+static void host_fill(Session *s, uint32_t now_ms)
+{
+    static int off = -1;
+    if (off < 0) off = getenv("TM2PC_NET_NO_FILL") != NULL;
+    int32_t now = rb_now(s->rb);
+    int w = rb_window(s->rb);
+    if (off || w <= 0) return;
+    uint32_t mine = ses_local_slots(s);
+    for (int i = 0; i < RB_MAX_SLOTS; i++) {
+        int32_t a, b;
+        rb_slot_get_interval(s->rb, i, &a, &b);
+        int owner = -1;
+        for (int n = 0; n < SES_MAX_NODES && owner < 0; n++)
+            if (n != s->node && s->peer[n].present && ((s->peer[n].slots >> i) & 1)) owner = n;
+        int32_t t = rb_known_through(s->rb, i);
+        /* (a machine still coming in, its first steps not run yet: waited for, as before; not late) */
+        if (((mine >> i) & 1) || owner < 0 || !s->peer[owner].played || a == RB_NEVER || now < a || now >= b || now - t <= w) {
+            s->fill_since[i] = 0; /* (not held on it) */
+            continue;
+        }
+        if (!s->fill_since[i]) { s->fill_since[i] = now_ms ? now_ms : 1; continue; }
+        if (now_ms - s->fill_since[i] < FILL_MS) continue;
+        RbInput last;
+        rb_input(s->rb, i, t, &last); /* (its last known input; neutral before its first) */
+        int32_t from = t + 1, to = now - w; /* (the steps the host needs to go on) */
+        while (from <= to) {
+            int n = (int)(to - from + 1) > RUN_MAX ? RUN_MAX : (int)(to - from + 1), put = 0;
+            uint8_t msg[8 + RUN_MAX * sizeof(RbInput)], *w8 = msg;
+            w8 = p8(w8, R_FILL); w8 = p8(w8, (uint32_t)i); w8 = p32(w8, (uint32_t)from); w8 = p8(w8, (uint32_t)n);
+            for (int k = 0; k < n; k++) {
+                put += rb_remote_input(s->rb, i, from + k, last);
+                memcpy(w8, &last, sizeof last);
+                w8 += sizeof last;
+            }
+            rel_send(s, owner, msg, (int)(w8 - msg));
+            s->peer[owner].fill_sent++;
+            s->st.fills += put;
+            if (s->st.fills == put || !(s->fill_logged++ & 63)) /* (the first, then every 64th: a log, not a flood) */
+                fprintf(stderr, "session: machine %d too late (%d steps): the host decided slot %d's steps %d-%d\n", owner,
+                        (int)(now - t), i, from, from + n - 1);
+            from += n;
+        }
+    }
 }
 
 int ses_step(Session *s, const RbInput local[RB_MAX_SLOTS], uint32_t now_ms)
@@ -833,6 +913,7 @@ int ses_step(Session *s, const RbInput local[RB_MAX_SLOTS], uint32_t now_ms)
         s->behind = s->one_step && steps > 1;
         if (s->one_step && steps > 1) steps = 1; /* (a game: one step an iteration of its loop; it catches up itself) */
     }
+    if (s->host == s->node && !s->lockstep) host_fill(s, now_ms);
     int done = 0;
     for (int k = 0; k < steps; k++) {
         for (int i = 0; i < RB_MAX_SLOTS; i++)
@@ -882,6 +963,7 @@ static void send_to(Session *s, int to, uint32_t now_ms)
     if (s->host == s->node)
         for (int n = 0; n < SES_MAX_NODES; n++) if (n != s->node && s->peer[n].present) away |= (uint32_t)(s->peer[n].away & 3) << (2 * n);
     q = p32(q, away);
+    q = p32(q, s->host == s->node ? p->fill_sent : 0); /* (host: the R_FILLs sent to it so far) */
     for (int i = 0; i < RB_MAX_SLOTS; i++) q = p32(q, (uint32_t)rb_known_through(s->rb, i));
     int na = p->ack_n > ACKS_MAX ? ACKS_MAX : p->ack_n;
     q = p8(q, (uint32_t)na);
@@ -970,7 +1052,8 @@ void ses_send(Session *s, uint32_t now_ms)
     } else if (s->peer[s->host].present && !s->kicked) {
         send_to(s, s->host, now_ms);
         if (s->ready) /* the hashes of the steps final here */
-            for (uint32_t sum; rb_checksum(s->rb, s->next_hash, &sum); s->next_hash += SES_HASH_EVERY) {
+            for (uint32_t sum; s->next_hash - 1 <= s->host_has && rb_checksum(s->rb, s->next_hash, &sum);
+                 s->next_hash += SES_HASH_EVERY) {
                 uint8_t pkt[24], *q = head(s, pkt, P_HASH, s->node);
                 static long bad_at = -2; /* tests: TM2PC_NET_TEST_BAD_HASH=N, this machine's hash of the first step from
                                           * N on reported wrong once (the host's resync, as after a real difference) */
@@ -982,6 +1065,12 @@ void ses_send(Session *s, uint32_t now_ms)
     }
 }
 
+/* a step's hash once final here: on a machine also only once the host's decisions over its own slots are in (host_has) */
+int ses_checksum(const Session *s, int32_t step, uint32_t *out)
+{
+    if (s->host != s->node && step - 1 > s->host_has) return 0;
+    return rb_checksum(s->rb, step, out);
+}
 void ses_on_events(Session *s, const SesEvents *ev) { s->ev = *ev; }
 void ses_set_away(Session *s, int away) { s->away_self = away & 3; }
 int ses_resync_node(const Session *s)

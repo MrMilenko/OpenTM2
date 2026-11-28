@@ -121,6 +121,7 @@ typedef struct {
 } Net;
 
 static Net net;
+static int lag_node = -1, lag_ms; /* (the scenario's lag spikes) */
 static uint32_t clock_ms;
 static int alive[MACHINES], cut[MACHINES];
 static Session *ses[MACHINES];
@@ -154,7 +155,8 @@ static void net_send(void *c, int to, const void *data, int len)
     }
     Packet *p = &net.q[net.n++];
     int j = net.jitter ? (int)(net_rand() % (uint32_t)(2 * net.jitter + 1)) - net.jitter : 0;
-    p->at = clock_ms + (uint32_t)(net.latency + j > 1 ? net.latency + j : 1);
+    int extra = lag_ms && (from == lag_node || to == lag_node) && clock_ms % 10000 >= 5000 && clock_ms % 10000 < 7000 ? lag_ms : 0;
+    p->at = clock_ms + (uint32_t)(net.latency + j > 1 ? net.latency + j : 1) + (uint32_t)extra;
     p->from = from;
     p->to = to;
     p->len = len;
@@ -189,6 +191,7 @@ typedef struct {
     int host_leaves_at;          /* the host gone (s) */
     int talkers;                 /* machines talking (voice), each its own pitch */
     int lobby;                   /* chat, a playlist vote, a vote kick */
+    int lag_node, lag_ms;        /* that machine's link this much slower (one way), 2 s of every 10 (lag spikes) */
 } Scenario;
 
 static const Scenario scenarios[] = {
@@ -202,6 +205,7 @@ static const Scenario scenarios[] = {
     {"voice", 6, 1, 60, 15, 3, 40, 0, 0, 0, 0, 4},
     {"voice_cap", 12, 1, 60, 15, 3, 30, 0, 0, 0, 0, 12},
     {"lobby", 6, 1, 70, 15, 5, 60, 0, 0, 0, 0, 0, 1},
+    {"laggy", 4, 1, 60, 10, 2, 90, 0, 0, 0, 0, 0, 0, 2, 600},
 };
 
 /* ---- the server's messages: chat, the playlist vote, a vote kick ---- */
@@ -314,6 +318,8 @@ static int run(const Scenario *sc)
     net.latency = sc->latency;
     net.jitter = sc->jitter;
     net.loss_pct = sc->loss;
+    lag_node = sc->lag_ms ? sc->lag_node : -1;
+    lag_ms = sc->lag_ms;
     clock_ms = 0;
     memset(alive, 0, sizeof alive);
     memset(cut, 0, sizeof cut);
@@ -393,7 +399,7 @@ static int run(const Scenario *sc)
             if (ses_stats(ses[m])->resyncs_done != had) resynced_at[m] = rb_now(rb);
             if (seen_next[m] < rb_now(rb) - RB_RING / 2) /* (a restart: from where its states begin) */
                 seen_next[m] = (rb_now(rb) - RB_RING / 2 + SES_HASH_EVERY) / SES_HASH_EVERY * SES_HASH_EVERY;
-            for (uint32_t sum; seen_next[m] / SES_HASH_EVERY < HASHES_MAX && rb_checksum(rb, seen_next[m], &sum);
+            for (uint32_t sum; seen_next[m] / SES_HASH_EVERY < HASHES_MAX && ses_checksum(ses[m], seen_next[m], &sum);
                  seen_next[m] += SES_HASH_EVERY) {
                 seen[seen_next[m] / SES_HASH_EVERY][m] = sum;
                 seen_set[seen_next[m] / SES_HASH_EVERY][m] = 1;
@@ -443,6 +449,8 @@ static int run(const Scenario *sc)
             ok = 0;
             printf(" [machine %d fell behind: step %d]", m, now);
         }
+        if (sc->lag_ms)
+            printf("; m%d stalls %d, steps %d, decided %d, own decided %d", m, rs->stalls, now, ss->fills, ss->fills_got);
         if (m == host) {
             printf("; host %d: %d hashes checked, %d desyncs seen, %d resyncs sent, %d joins, %d host moves", m,
                    ss->hashes_checked, ss->desyncs_seen, ss->resyncs_sent, ss->joins, ss->migrations);
