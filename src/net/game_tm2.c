@@ -1203,7 +1203,7 @@ static void frame_body(void)
                     }
                     if (who >= 0 && !many) snprintf(line, sizeof line, "Waiting for %s to load the match.", v->m[who].count ? v->m[who].p[0].name : "a player");
                     else snprintf(line, sizeof line, "Waiting for the others to load the match.");
-                } else if (lost_n == 1 && lost == h) snprintf(line, sizeof line, "Waiting for the host's connection..."); /* (the
+                } else if (lost_n == 1 && lost == h) snprintf(line, sizeof line, "Waiting for host: %s", NAME_OF(lost)); /* (the
                     * host lagging: no one decides for it; the players told it is the host's link, not theirs) */
                 else if (lost_n == 1) snprintf(line, sizeof line, "Connection trouble: waiting for %s.", NAME_OF(lost));
                 else if (lost_n > 1 && lost_n == others) snprintf(line, sizeof line, "Connection trouble: waiting for everyone.");
