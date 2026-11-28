@@ -130,7 +130,7 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_BAL_PICKUP_PASS] = { "bal_pickup_pass", "Shots through pickups", VP_CAT_BALANCING,
         "Ricochet bombs, missiles, bullets, and Dark Tooth's swoop pass through pickups. The original could trap a ricochet bomb between a pickup and a wall." },
     [VP_BAL_AI_LAVA] = { "bal_ai_lava", "Computer cars burn in lava", VP_CAT_BALANCING,
-        "Computer cars, Minion too, lose health in lava as players do. The original burned a computer car only near its target, and Minion never. With hazards off, no one burns." },
+        "Computer cars and Minion burn in lava like players (not with hazards off). The original burned them only near their target." },
     [VP_BAL_SLAM] = { "bal_slam", "Mr. Slam balancing", VP_CAT_CHARACTERS,
         "No pickups or special while his arm swings. His shield and machine guns still work." },
     [VP_AI_UNJAM] = { "ai_unjam", "Computer cars unjam", VP_CAT_BALANCING,
