@@ -158,6 +158,7 @@ add_executable(tm2pc
     src/net/net_udp.c
     src/net/game_tm2.c
     src/net/lobby.c
+    src/net/upnp.c
     src/net/lobby_mods.c
     src/net/friends.c
     src/net/voice.c

@@ -700,6 +700,14 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(argv[i], "--shot-dir") && i + 1 < argc) shot_dir = argv[++i];
         else if (!strcmp(argv[i], "--ui-shot") && i + 1 < argc) ui_shot_arg = argv[++i];
+        else if (!strcmp(argv[i], "--upnp-check")) { /* tests: the router's UPnP found, nothing changed on it (net/upnp.c) */
+            int upnp_check(void);
+#ifdef _WIN32
+            WSADATA wsa;
+            WSAStartup(MAKEWORD(2, 2), &wsa);
+#endif
+            return upnp_check() ? 0 : 1;
+        }
         else if (!strcmp(argv[i], "--settings") && i + 1 < argc) settings_path = argv[++i];
         else if (!strcmp(argv[i], "--setup")) setup_forced = 1; /* (the Options row: the setup window again) */
         else if (!strcmp(argv[i], "--preset") && i + 1 < argc) {

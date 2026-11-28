@@ -1,6 +1,7 @@
 /* A server's lobby: the handshake, the lobby's session and its messages (lobby.h). */
 #include "lobby.h"
 #include "net_udp.h"
+#include "upnp.h"
 #include "master.h"
 #include "friends.h"
 #include <stdio.h>
@@ -597,6 +598,7 @@ void lobby_free(Lobby *l)
     if (!l) return;
     static const uint8_t bye[2] = {MASTER_CHANNEL, MASTER_BYE};
     if (l->udp) master_send(l, bye, 2); /* (off the master's list at once) */
+    if (l->masters && !l->loopback) upnp_stop(); /* (the forward removed: this server is over for this machine) */
     ses_bye(l->ses); /* (the server's machines: this one gone now) */
     ses_free(l->ses);
     udp_close(l->udp);
@@ -805,6 +807,10 @@ void lobby_set_masters(Lobby *l, const char *list)
     l->masters = masters_parse(list, l->master, l->master_port, MASTERS_MAX);
     l->master_ms = 0;
     for (int i = 0; i < l->masters; i++) udp_add_relay(l->udp, l->master[i], l->master_port[i]); /* (their relayed packets) */
+    /* an internet server: this machine's router asked to forward the lobby's port to it (upnp.c), so the others reach it
+     * directly, not through the relay (the router then mostly keeps that port for its packets out too: the master's view
+     * of this machine, which it gives the others, is the forwarded one) */
+    if (l->masters && !l->loopback) upnp_start(udp_port(l->udp));
     if (l->masters && !l->host && getenv("TM2PC_NET_FORCE_RELAY")) { /* tests: through the relay from the start */
         char a[48];
         if (udp_node_addr(l->udp, 0, a)) udp_relay_to(l->udp, a, udp_node_port(l->udp, 0));
