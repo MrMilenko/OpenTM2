@@ -128,6 +128,27 @@ int rb_remote_input(Rollback *rb, int i, int32_t f, RbInput in)
     return 1;
 }
 
+/* the host's decision for a slot's step (session.c, a machine too late: its last input repeated), over whatever this
+ * machine had for it, its own input too: a step already run with something else is run again */
+int rb_override_input(Rollback *rb, int i, int32_t f, RbInput in)
+{
+    if (i < 0 || i >= RB_MAX_SLOTS || f < 0 || f < rb->floor) return 0;
+    if (f >= rb->now + RB_RING / 2 || f <= rb->now - RB_RING / 2) return 0;
+    Slot *s = &rb->slot[i];
+    if (!active(s, f) || f < s->start + rb->delay) return 0; /* (neutral there: nothing to decide) */
+    int had = s->tag[f % RB_RING] == f;
+    if (had && !memcmp(&s->in[f % RB_RING], &in, sizeof in)) return 0;
+    s->in[f % RB_RING] = in;
+    s->tag[f % RB_RING] = f; /* (newly known: through() finds it, the cache only counts on) */
+    if (f < rb->now) {
+        int same = s->used_tag[f % RB_RING] == f && !memcmp(&s->used[f % RB_RING], &in, sizeof in);
+        if (!same && f < rb->rollback_to) rb->rollback_to = f;
+    }
+    return 1;
+}
+
+int rb_window(const Rollback *rb) { return rb->window; }
+
 int32_t rb_local_input(Rollback *rb, int i, RbInput in)
 {
     int32_t f = rb->now + rb->delay;

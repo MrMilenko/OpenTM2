@@ -868,6 +868,8 @@ enum { LAG_MAX = 4096, LAG_PACKET = 2600 };
 static struct LagPacket { uint32_t due; int from, n; uint8_t b[LAG_PACKET]; } *lagq; /* (made on the first one held) */
 static int lag_n, lag_on = -1;
 static uint32_t lag_ms, jitter_ms, loss_pct, lag_seed = 2463534242u;
+static uint32_t spike_ms, spike_every_ms, spike_for_ms; /* (TM2PC_NET_SPIKE=ms,every_s,for_s: that much more for for_s seconds of
+                                                       * every every_s: a connection hiccuping, the host deciding's tests) */
 static uint32_t lag_rand(void) { lag_seed ^= lag_seed << 13; lag_seed ^= lag_seed >> 17; lag_seed ^= lag_seed << 5; return lag_seed; }
 static void net_in(int from, const uint8_t *data, int len)
 {
@@ -875,15 +877,19 @@ static void net_in(int from, const uint8_t *data, int len)
         lag_ms = getenv("TM2PC_NET_LAG_MS") ? (uint32_t)atoi(getenv("TM2PC_NET_LAG_MS")) : 0;
         jitter_ms = getenv("TM2PC_NET_JITTER_MS") ? (uint32_t)atoi(getenv("TM2PC_NET_JITTER_MS")) : 0;
         loss_pct = getenv("TM2PC_NET_LOSS") ? (uint32_t)atoi(getenv("TM2PC_NET_LOSS")) : 0;
+        unsigned sm = 0, se = 0, sf = 0;
+        if (getenv("TM2PC_NET_SPIKE") && sscanf(getenv("TM2PC_NET_SPIKE"), "%u,%u,%u", &sm, &se, &sf) == 3 && se)
+            spike_ms = sm, spike_every_ms = se * 1000, spike_for_ms = sf * 1000;
         lag_seed ^= (uint32_t)SDL_GetTicksNS();
-        lag_on = lag_ms || jitter_ms || loss_pct;
+        lag_on = lag_ms || jitter_ms || loss_pct || spike_ms;
     }
     if (lag_on) {
         if (loss_pct && lag_rand() % 100 < loss_pct) return;
         if (!lagq) lagq = malloc(sizeof *lagq * LAG_MAX);
         if (lagq && lag_n < LAG_MAX && len <= LAG_PACKET) {
             struct LagPacket *q = &lagq[lag_n++];
-            q->due = now_ms() + lag_ms + (jitter_ms ? lag_rand() % (jitter_ms + 1) : 0);
+            q->due = now_ms() + lag_ms + (jitter_ms ? lag_rand() % (jitter_ms + 1) : 0) +
+                     (spike_ms && now_ms() % spike_every_ms < spike_for_ms ? spike_ms : 0);
             q->from = from;
             q->n = len;
             memcpy(q->b, data, (size_t)len);
@@ -1197,7 +1203,9 @@ static void frame_body(void)
                     }
                     if (who >= 0 && !many) snprintf(line, sizeof line, "Waiting for %s to load the match.", v->m[who].count ? v->m[who].p[0].name : "a player");
                     else snprintf(line, sizeof line, "Waiting for the others to load the match.");
-                } else if (lost_n == 1) snprintf(line, sizeof line, "Connection trouble: waiting for %s.", NAME_OF(lost));
+                } else if (lost_n == 1 && lost == h) snprintf(line, sizeof line, "Waiting for host: %s", NAME_OF(lost)); /* (the
+                    * host lagging: no one decides for it; the players told it is the host's link, not theirs) */
+                else if (lost_n == 1) snprintf(line, sizeof line, "Connection trouble: waiting for %s.", NAME_OF(lost));
                 else if (lost_n > 1 && lost_n == others) snprintf(line, sizeof line, "Connection trouble: waiting for everyone.");
                 else if (lost_n > 1) snprintf(line, sizeof line, "Connection trouble: waiting for %s and %d more.", NAME_OF(lost), lost_n - 1);
                 else if (why > 0 && who >= 0) {
@@ -1238,6 +1246,7 @@ static void frame_body(void)
                           * machine (made at a confirmed step), and while the next step ends the round with an input
                           * before it still a prediction (every machine ends it at the same step: decomp 15.4)) */
             rb_set_window(ses_rollback(ng.ses), ses_state_owed(ng.ses) || end_due_predicted() ? 0 : ng.window);
+        { int ui_net_lag_wait(void); ses_set_fill_ms(ng.ses, ui_net_lag_wait() ? -1 : 0); } /* (Laggy players: the host's; WAIT: never decided) */
         ses_step(ng.ses, local, now_ms());
         if (ng.node == ses_host(ng.ses)) /* (the others' notice: the host holds the match for a machine's re-sync, not its link) */
             ses_set_away(ng.ses, ses_resync_node(ng.ses) >= 0 ? SES_AWAY_RESYNC : SES_AWAY_NONE);
@@ -1364,15 +1373,27 @@ static void frame_body(void)
         ng.desyncs_seen = st->desyncs_seen;
         fprintf(stderr, "network: DESYNC at step %d (%d so far)\n", (int)ng.steps, st->desyncs_seen);
     }
+    { /* this machine too late: the host decided some of its steps (session.c host_fill) and the others played on. The
+       * player told it is their own connection (or PC), not the host's (the user's 2026-11-28: for troubleshooting) */
+        static int fills_seen;
+        if (st->fills_got < fills_seen) fills_seen = 0; /* (a new match's session) */
+        if (st->fills_got > fills_seen) {
+            fills_seen = st->fills_got;
+            vp_net_notice("YOUR CONNECTION IS LAGGING");
+        }
+    }
     if (ng.steps % 600 == 0) {
         const RbStats *rs = rb_stats(ses_rollback(ng.ses));
         fprintf(stderr, "network: step %d, hashes checked %d, desyncs %d, stalls %d", (int)ng.steps, st->hashes_checked,
                 st->desyncs_seen, rs->stalls);
         if (ng.rollback) fprintf(stderr, ", rollbacks %d (%d steps again, the longest %d)", rs->rollbacks, rs->resimulated, rs->longest);
-        /* the lag numbers (both netplay reports, build/*_netplay_report.md: measure first): each other machine's round trip
+        /* the lag numbers (both netplay reports, build/ roadkill_ and opence_chupathingy_netplay_report.md: measure first): each other machine's round trip
          * and whether it goes through the relay, the steps caught up and the longest time between two steps, these 600
          * steps. A player's lag report then says the network, the relay or the PC */
-        fprintf(stderr, ", caught up %u, longest step gap %u ms, ping", lag_catchups, lag_gap_max);
+        fprintf(stderr, ", caught up %u, longest step gap %u ms", lag_catchups, lag_gap_max);
+        if (st->fills || st->fills_got) /* (a late machine's steps the host decided: host, all of them; a machine, its own) */
+            fprintf(stderr, ", steps decided by the host %d", ses_host(ng.ses) == ng.node ? st->fills : st->fills_got);
+        fprintf(stderr, ", ping");
         for (int n = 0; n < SES_MAX_NODES; n++) {
             if (n == ng.node || !lob || !lobby_view(lob)->m[n].present) continue;
             int rtt = ses_rtt(ng.ses, n);

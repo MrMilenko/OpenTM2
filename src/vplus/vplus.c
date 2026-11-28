@@ -31,7 +31,7 @@ const VpChangeId vp_menu_order[VP_COUNT] = {
     VP_PAUSE_QUIT_BOOM, VP_AXEL_EYES, VP_WARTHOG_TRIM, VP_LA_QUAKE_FINALE, VP_TASER_LOW, VP_CAMERA_WALLS,
     VP_STEADY_SHADOW, VP_GLACIER_FIRE,
     VP_LIVES_PER_LEVEL, VP_COOP_SPECTATE, VP_NO_ROUND_RESTARTS, VP_SPAWN_SPACING, VP_AI_UNJAM, VP_BAL_PICKUPS, VP_BAL_MISSILES,
-    VP_BAL_GUNS, VP_BAL_GUN_RANGE, VP_BAL_SHIELD, VP_BAL_MINES, VP_BAL_FREEZE, VP_BAL_RICOCHET,
+    VP_BAL_GUNS, VP_BAL_GUN_RANGE, VP_BAL_SHIELD, VP_BAL_MINES, VP_BAL_FREEZE, VP_BAL_RICOCHET, VP_BAL_PICKUP_PASS, VP_BAL_AI_LAVA,
     VP_BAL_ROADKILL, VP_BAL_TWISTER, VP_BAL_AXEL, VP_BAL_SHADOW, VP_BAL_HAMMERHEAD, VP_BAL_OUTLAW2, VP_BAL_GRIMM, VP_BAL_GRASSHOPPER,
     VP_BAL_THUMPER, VP_BAL_SLAM, VP_BAL_MINION,
 };
@@ -129,6 +129,8 @@ const VpChange vp_changes[VP_COUNT] = {
         "Machine-gun bullets fly 25% farther before they fade, as in the PC version." },
     [VP_BAL_PICKUP_PASS] = { "bal_pickup_pass", "Shots through pickups", VP_CAT_BALANCING,
         "Ricochet bombs, missiles, bullets, and Dark Tooth's swoop pass through pickups. The original could trap a ricochet bomb between a pickup and a wall." },
+    [VP_BAL_AI_LAVA] = { "bal_ai_lava", "Computer cars burn in lava", VP_CAT_BALANCING,
+        "Computer cars burn in lava like players (not with hazards off). The original burned them only near their target." },
     [VP_BAL_SLAM] = { "bal_slam", "Mr. Slam balancing", VP_CAT_CHARACTERS,
         "No pickups or special while his arm swings. His shield and machine guns still work." },
     [VP_AI_UNJAM] = { "ai_unjam", "Computer cars unjam", VP_CAT_BALANCING,
@@ -305,6 +307,9 @@ unsigned vp_balance_word2(void)
     int ui_battle_live(void);
     const GameType *t = ui_battle_live() ? battle_match_type() : NULL;
     w |= t && t->mines == MINES_AFTER_LAID ? 0x4u : t && t->mines == MINES_NEVER ? 0u : 0x8u;
+    /* bit 4 (request 131, BALANCE.md 28): computer cars (Minion too) burn in lava as players (the user's 2026-11-28: KinggzZ's
+     * report); online always, as every balance change. The hazards switch still keeps everyone out of it */
+    if (netplay_in_match() || vp_on(VP_BAL_AI_LAVA)) w |= 0x10u;
     if (getenv("TM2PC_BAL2_OFF")) w &= ~(unsigned)strtoul(getenv("TM2PC_BAL2_OFF"), NULL, 16); /* tests: these bits off (hex) */
     return w;
 }

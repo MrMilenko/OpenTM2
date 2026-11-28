@@ -40,6 +40,8 @@ typedef struct {
 typedef struct {
     int resyncs_sent, resyncs_done, desyncs_seen, migrations, joins;
     int hashes_checked;
+    int fills;      /* (host) steps of a late machine's slots the host decided (session.c host_fill) */
+    int fills_got;  /* this machine's own steps the host decided (it was late) */
 } SesStats;
 
 typedef struct Session Session;
@@ -64,6 +66,11 @@ void ses_bye(Session *s); /* this machine leaving: the others told at once */
 
 void ses_receive(Session *s, int from, const void *data, int len, uint32_t now_ms);
 int ses_step(Session *s, const RbInput local[RB_MAX_SLOTS], uint32_t now_ms); /* each step tick: steps run (0-3) */
+/* (host) Laggy players: how long the host waits on a late machine before deciding its inputs (0: PLAY ON, at once, the
+ * default; -1: WAIT, never: the match waits for it) */
+void ses_set_fill_ms(Session *s, int ms);
+/* a step's final hash here (rb_checksum, and on a machine the host's decisions over its own slots in): 1 set */
+int ses_checksum(const Session *s, int32_t step, uint32_t *out);
 void ses_send(Session *s, uint32_t now_ms); /* after each tick: the packets for every machine */
 
 /* lockstep: one step a call, only once every slot's input is here (the game's loop is the clock; no prediction) */

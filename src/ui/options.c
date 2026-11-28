@@ -2451,6 +2451,9 @@ static struct {
     int mode;                       /* a joined server's game mode (MODE_x) */
     const char *type;               /* and game type */
     char password[LOBBY_PASSWORD];  /* (host) a private server's: needed to join it (Swampus's "where do I enter the password") */
+    int lag_wait;                   /* (host) Laggy players: 0 PLAY ON (the host decides a late player's steps at once), 1 WAIT
+                                     * (the match waits for them, as before: net/session.c host_fill off); the host's machine
+                                     * alone uses it */
 } net_server = {"", 0, NET_GAME_CHALLENGE, 8, 15, 1, 0, 1, 1, 0, 0, 0, 0, 0, NULL, ""};
 static char net_join_where[64], net_join_password[LOBBY_PASSWORD]; /* a private server's join: where, the password typed */
 static char net_last_join[64];        /* the address last joined (a refusal for its password: typed, then again) */
@@ -2565,7 +2568,8 @@ static char net_text[4][48];        /* rows' values */
 static const char *const net_text_ptr[2] = {net_text[0], net_text[2]};
 static const char *const net_blank[1] = {""};
 enum { NS_MAX_PLAYERS, NS_BOTS, NS_REPLACE, NS_VISIBILITY, NS_VOICE, NS_TOUR_DIFFICULTY, NS_FIXED_CPUS, NS_TEAM_MODE, NS_KILL_CAM,
-       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS };
+       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS, NS_LAG };
+int ui_net_lag_wait(void); /* (net/game_tm2.c: the host's Laggy players) */
 /* A Challenge Match's slots (the user's, 2026-11-11): Slots (2-16) = Human only + CPU only + CPU / Open, always. As the
  * server has them: CPU only = fixed_cpus, CPU / Open = bots (a player joining takes one, Human only first), the players'
  * room max_players = Human only + CPU / Open. Human only at least 1 (the host), the room at least 2. Changing one row:
@@ -2630,6 +2634,7 @@ static void net_slots_total(int t)
     net_slots_put(x);
 }
 static int net_host_kill_cam = -1; /* (a joiner) the host's final kill cam (0 off, 1-3 shots; -1: not known) */
+int ui_net_lag_wait(void) { return net_server.lag_wait; }
 int ui_net_kill_cam(void) { return net_in_server && !net_server.host ? net_host_kill_cam : -1; } /* (vplus.c: online, the host's) */
 static int get_net_server(int a)
 {
@@ -2642,6 +2647,7 @@ static int get_net_server(int a)
     case NS_FIXED_CPUS: return net_server.fixed_cpus;
     case NS_TEAM_MODE: return net_server.team_mode;
     case NS_KILL_CAM: return vp_value(VP_FINAL_KILL_CAM) & 3; /* (the host's own Vanilla Plus setting: one for everyone) */
+    case NS_LAG: return net_server.lag_wait;
     case NS_TOUR_LOAD: return net_tour_slot;
     case NS_TOUR_MODE: return net_tour_custom ? 2 : net_tour_loading;
     case NS_SLOTS: { int x[3]; net_slots_get(x); return x[0] + x[1] + x[2] - 2; }
@@ -2675,6 +2681,7 @@ static void set_net_server(int a, int v)
     case NS_FIXED_CPUS: net_slots_set(SLOT_CPU, v); rebuild_page = 1; break; /* (the slots' total kept) */
     case NS_TEAM_MODE: net_server.team_mode = v; break;
     case NS_KILL_CAM: vp_set(VP_FINAL_KILL_CAM, v); changed |= SAVE_VPLUS; break;
+    case NS_LAG: net_server.lag_wait = v; break;
     case NS_TOUR_LOAD: /* (a save: its difficulty too) */
         net_tour_slot = v;
         if (net_tour_save_loaded()) net_server.tour_difficulty = net_tour_save_loaded()->difficulty % 3;
@@ -2890,6 +2897,7 @@ typedef struct {
     int kill_cam;                               /* the host's final kill cam for everyone: 1 + its shots (1 off, 2-4: 1-3) */
     int tour_level;                             /* Co-op Tournament: the level it starts at (a saved one's; 0 or 1: level 1) */
     int tour_custom;                            /* Co-op Tournament: a custom one (vt, vt_arena, vt_enemies its stages) */
+    int lag_wait;                               /* the host's Laggy players (0 PLAY ON, 1 WAIT): the lobby shows it */
 } NetSettings;
 _Static_assert(sizeof(NetSettings) <= LOBBY_SETTINGS_MAX, "the settings sent fit the lobby's");
 /* the playlist's vote, over the match's end (net_vote_overlay): the host's round, its cards, the winner; every player
@@ -2976,6 +2984,7 @@ static void net_send_settings(void) /* (host) the game as it is now */
     s.tour_difficulty = net_server.tour_difficulty;
     s.voice = net_server.voice;
     s.kill_cam = 1 + (vp_value(VP_FINAL_KILL_CAM) & 3);
+    s.lag_wait = net_server.lag_wait;
     s.tour_level = net_tour_load_level();
     s.countdown = net_countdown;
     s.story_n = net_story_n;
@@ -3603,6 +3612,9 @@ static void net_host_rows(void)
     static const char *const kill_cam_values[4] = {"OFF", "1 SHOT", "2 SHOTS", "3 SHOTS"};
     add_choice("Kill cam", "The last kill of a match replayed before the results, for everyone on the server.", get_net_server,
                set_net_server, NS_KILL_CAM, kill_cam_values, 4);
+    static const char *const lag_values[2] = {"PLAY ON", "WAIT"};
+    add_choice("Laggy players", "PLAY ON: the match never stops for a lagging player; their car keeps its last move. WAIT: the "
+               "match pauses until they catch up.", get_net_server, set_net_server, NS_LAG, lag_values, 2);
     static const char *const team_mode_values[2] = {"PLAYERS CHOOSE", "AUTO-BALANCE"};
     add(ROW_HEADER, "Slots", NULL);
     const char *coop = "Co-op Tournament and Survival: the game's own computer cars.";
@@ -7809,6 +7821,17 @@ static void draw_lobby_screen(const View *v, int sel, int online)
         if (online) snprintf(head[nh++], sizeof head[0], "LEVEL: %d OF 8%s", lvl >= 1 && lvl <= 8 ? lvl : 1,
                              online && net_server.host && net_tour_save_loaded() ? " (SAVED)" : "");
     }
+    if (online) { /* the host's Laggy players, the rules' first line (the user's: everyone in the lobby sees how it is set) */
+        int wait = net_server.host ? net_server.lag_wait : 0;
+        if (!net_server.host && netplay_lobby()) {
+            const LobbyView *lv = lobby_view(netplay_lobby());
+            if (lv->settings_len == (int)sizeof(NetSettings)) wait = ((const NetSettings *)lv->settings)->lag_wait;
+        }
+        if (nl >= 40) nl = 39;
+        memmove(lines[1], lines[0], sizeof lines[0] * (size_t)nl);
+        snprintf(lines[0], sizeof lines[0], "LAGGY PLAYERS: %s", wait ? "WAIT" : "PLAY ON");
+        nl++;
+    }
     if (online) snprintf(head[nh++], sizeof head[0], "PLAYERS: %d OF %d", humans, net_room());
     if (online && net_server.fixed_cpus && net_server.game == NET_GAME_CHALLENGE) snprintf(head[nh++], sizeof head[0], "COMPUTER CARS: %d", net_server.fixed_cpus);
     int gh = LB_BOTTOM - LB_TOP;
@@ -8449,7 +8472,9 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
     static const char *const legend_music[] = {SQUARE " = PLAYBACK", ARROWS " = SONG", CIRCLE " = BACK"};
     static const char *const legend_profile[] = {CROSS " = SIGN IN", SQUARE " = EDIT", CIRCLE " = BACK"};
     if (sel >= 0 && rows[sel].profile) {
-        draw_legend(&v, legend_profile, startup || !profile_signed_in() ? 2 : 3);
+        static const char *const legend_profile_first[] = {CROSS " = SIGN IN", SQUARE " = EDIT", CIRCLE " = QUIT"}; /* (the
+                                                                     * outermost page: Circle asks to quit the game) */
+        draw_legend(&v, startup || !profile_signed_in() ? legend_profile_first : legend_profile, 3);
         return;
     }
     if (page == PAGE_BATTLE_TYPES && sel >= 0 && rows[sel].act == ACT_GT_PICK) {
@@ -8477,8 +8502,8 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
         return;
     }
     if (page == PAGE_PROFILES && (startup || !profile_signed_in())) { /* there is no going back yet */
-        static const char *const legend_new[] = {CROSS " = SELECT"};
-        draw_legend(&v, legend_new, 1);
+        static const char *const legend_new[] = {CROSS " = SELECT", CIRCLE " = QUIT"}; /* (Circle: the quit question) */
+        draw_legend(&v, legend_new, 2);
         return;
     }
     if (capturing < 0 && sel >= 0 && rows[sel].music) {
@@ -9573,7 +9598,13 @@ static int run(PageId start)
                 dirty = 1;
                 pressed = 0;
             } else if (page == PAGE_PROFILES && (startup || !profile_signed_in()) && (pressed & (B_CIRCLE | B_SELECT))) {
-                pressed = 0; /* someone must sign in first */
+                /* someone must sign in first; Circle here, the menus' outermost page, asks to quit the game (Escape's
+                 * question: YES quits, NO stays; Gibbers' wish, 2026-11-28) */
+                if (pressed & B_CIRCLE) {
+                    void ui_quit_ask(void);
+                    ui_quit_ask();
+                }
+                pressed = 0;
             }
             if (r->music && (pressed & (B_SQUARE | B_LEFT | B_RIGHT))) {
                 if (pressed & B_SQUARE) next_playback(r->arg);

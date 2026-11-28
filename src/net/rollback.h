@@ -52,6 +52,10 @@ void rb_set_local(Rollback *rb, uint32_t local);
 int32_t rb_local_input(Rollback *rb, int slot, RbInput in); /* a local slot's input, for step now + delay (returned) */
 int rb_remote_input(Rollback *rb, int slot, int32_t step, RbInput in); /* 1 new, 0 known already or out of range */
 int rb_input(const Rollback *rb, int slot, int32_t step, RbInput *out); /* 1 known (out set) */
+/* the host's decided input for a slot's step, replacing what this machine had (its own too; a step run with another
+ * one is run again): 1 changed */
+int rb_override_input(Rollback *rb, int slot, int32_t step, RbInput in);
+int rb_window(const Rollback *rb); /* (rb_set_window's) */
 int32_t rb_known_through(const Rollback *rb, int slot); /* the last step whose input (and all before) is known */
 
 int rb_step(Rollback *rb);          /* rolls back if needed, then one step: 1 stepped, 0 stalled (wait for inputs) */

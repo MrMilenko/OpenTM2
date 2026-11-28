@@ -7,6 +7,14 @@ The newest update is at the top.
 
 ---
 
+## v1.0.24 (November 28, 2026)
+
+### General (V1.0.24)
+
+- **Lava:** computer cars, Minion included, lose health in lava as players do. Before, a computer car burned only while near the car it was chasing, and Minion never burned. With hazards off, no one burns.
+
+---
+
 ## v1.0.17 (November 26, 2026)
 
 ### General (V1.0.17)
