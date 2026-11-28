@@ -5584,6 +5584,13 @@ static void mode_status_print(CPU *c, int p, int x, int y)
 static int score_text(int p, char *out, size_t n)
 {
     if (getenv("TM2PC_TEST_SCORE") && vp_dm()) { snprintf(out, n < 11 ? n : 11, "%s", getenv("TM2PC_TEST_SCORE")); return 1; } /* tests: this text */
+    if (!vp_dm() && battle_rules() && mem_r8(&M.cpu, SETTINGS_BLOCK) != 2) {
+        /* a Challenge Match's Last Car Standing in split screen: each view its player's lives (the game prints its lives
+         * line in one player's HUD only; KinggzZ's two players had none). As the one view's: the lives after this one */
+        if (settings_video.hud_no_lives || p < 0 || p >= CARS_HUMANS_MAX) return 0;
+        snprintf(out, n, "Lives: %d", life[p].left < 0 ? 0 : life[p].left > 99 ? 99 : life[p].left);
+        return 1;
+    }
     if (!vp_dm()) {
         /* a co-op tournament (mode 2): the game prints the team's lives on player 1's view only (HUD_LIVES_HERE; with
          * portHumanOptions bit 1 every view prints its own); the others here, the same line (decomp request 75 (HIDDEN_AREAS.md)) */
