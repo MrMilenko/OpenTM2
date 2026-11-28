@@ -69,6 +69,9 @@ int ses_step(Session *s, const RbInput local[RB_MAX_SLOTS], uint32_t now_ms); /*
 /* (host) Laggy players: how long the host waits on a late machine before deciding its inputs (0: PLAY ON, at once, the
  * default; -1: WAIT, never: the match waits for it) */
 void ses_set_fill_ms(Session *s, int ms);
+/* (host) hand the server to machine n: every machine told; when this one leaves (ses_bye), n takes over */
+void ses_hand_over(Session *s, int n);
+int ses_handed_over(const Session *s); /* the last host change was a handover (1), or the host dropping (0) */
 /* a step's final hash here (rb_checksum, and on a machine the host's decisions over its own slots in): 1 set */
 int ses_checksum(const Session *s, int32_t step, uint32_t *out);
 void ses_send(Session *s, uint32_t now_ms); /* after each tick: the packets for every machine */
