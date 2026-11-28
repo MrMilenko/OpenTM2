@@ -5587,7 +5587,8 @@ static int score_text(int p, char *out, size_t n)
     if (!vp_dm() && battle_rules() && mem_r8(&M.cpu, SETTINGS_BLOCK) != 2) {
         /* a Challenge Match's Last Car Standing in split screen: each view its player's lives (the game prints its lives
          * line in one player's HUD only; KinggzZ's two players had none). As the one view's: the lives after this one */
-        if (settings_video.hud_no_lives || p < 0 || p >= CARS_HUMANS_MAX) return 0;
+        if (settings_video.hud_no_lives || ui_survival() || p < 0 || p >= CARS_HUMANS_MAX) return 0; /* (Survival: one life
+                                                                                                 * always, none shown) */
         snprintf(out, n, "Lives: %d", life[p].left < 0 ? 0 : life[p].left > 99 ? 99 : life[p].left);
         return 1;
     }
