@@ -3,10 +3,10 @@
 
     python tools/release/pack_release.py        -> build/release/OpenTM2-<version>-Windows-x64.zip
 
-Only what the port made: tm2pc.exe, fonts/ (the menu fonts, SIL OFL; flexure.atlas by permission of T26, its notice beside it) and art/ (the mode symbols, CC BY 3.0),
+Only what the port made: OpenTM2.exe (and tm2pc.exe, a launcher of it under the old name), fonts/ (the menu fonts, SIL OFL; flexure.atlas by permission of T26, its notice beside it) and art/ (the mode symbols, CC BY 3.0),
 recomplauncher.json beside the executable (RecompLauncher's install and setup steps), and the modding guides (mods/README.txt and
 each kind's _TEMPLATE folder, from assets/mods). Never the game's art or anything made from it (ui/, extracted/), nor a player's
-files (tm2pc.ini, profiles/, music/, their own mods, screenshots/)."""
+files (OpenTM2.ini, tm2pc.ini, profiles/, music/, their own mods, screenshots/)."""
 import re
 import sys
 import zipfile
@@ -14,7 +14,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 PORT = REPO / 'build' / 'port'
-SHIP = ['tm2pc.exe', 'fonts', 'art']
+SHIP = ['OpenTM2.exe', 'tm2pc.exe', 'fonts', 'art']  # (tm2pc.exe: from v1.0.25 a launcher of OpenTM2.exe, the old name's)
 
 
 def main():

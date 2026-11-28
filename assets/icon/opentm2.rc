@@ -1,0 +1,3 @@
+// The executables' icon (OpenTM2.exe and the tm2pc.exe launcher): Explorer's, and SDL's window icon (the first icon
+// resource; SDL_RegisterApp). Sizes 16-256, cropped to the lettering from docs/images/opentm2-icon.png.
+1 ICON "opentm2.ico"

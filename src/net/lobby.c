@@ -1,6 +1,7 @@
 /* A server's lobby: the handshake, the lobby's session and its messages (lobby.h). */
 #include "lobby.h"
 #include "net_udp.h"
+#include "upnp.h"
 #include "master.h"
 #include "friends.h"
 #include <stdio.h>
@@ -44,6 +45,8 @@ struct Lobby {
     int loopback;                               /* this PC only (the LAN socket too, once this machine hosts) */
     int host_node;                              /* the host's node (0 until a host leaves and another takes over) */
     uint32_t migrated_ms;                       /* when another machine took over as the host (0: never) */
+    int handover;                               /* (host) the server handed to machine handover - 1 (0: none) */
+    uint32_t handover_ms;
     NetUdp *udp;
     Session *ses;
     LobbyView view;
@@ -597,6 +600,7 @@ void lobby_free(Lobby *l)
     if (!l) return;
     static const uint8_t bye[2] = {MASTER_CHANNEL, MASTER_BYE};
     if (l->udp) master_send(l, bye, 2); /* (off the master's list at once) */
+    if (l->masters && !l->loopback) upnp_stop(); /* (the forward removed: this server is over for this machine) */
     ses_bye(l->ses); /* (the server's machines: this one gone now) */
     ses_free(l->ses);
     udp_close(l->udp);
@@ -609,6 +613,30 @@ int lobby_node(const Lobby *l) { return l->node; }
 int lobby_is_host(const Lobby *l) { return l->host; }
 uint16_t lobby_port(const Lobby *l) { return udp_port(l->udp); }
 int lobby_host_node(const Lobby *l) { return l->host_node; }
+/* (host) the server to machine node (the user's "Make host"): every machine told who takes over; lobby_handover_ready
+ * says when this machine may leave (every machine has the word, or 2 s gone) and where to join again */
+void lobby_hand_over(Lobby *l, int node)
+{
+    if (!l || !l->host || !l->ses || node < 0 || node >= SES_MAX_NODES || !l->view.m[node].present) return;
+    ses_hand_over(l->ses, node);
+    l->handover = node + 1;
+    l->handover_ms = l->now ? l->now : 1;
+    fprintf(stderr, "lobby: handing the server to machine %d\n", node);
+}
+int lobby_handover_ready(const Lobby *l, char addr[48], uint16_t *port)
+{
+    if (!l || !l->handover) return 0;
+    int pending = 0;
+    for (int n = 0; n < SES_MAX_NODES; n++)
+        if (n != l->node && l->view.m[n].present) pending += ses_rel_pending(l->ses, n, NULL);
+    if (pending && l->now - l->handover_ms < 2000) return 0;
+    const LobbyMachine *m = &l->view.m[l->handover - 1];
+    if (!m->addr[0]) return 0;
+    snprintf(addr, 48, "%s", m->addr);
+    *port = m->port;
+    return 1;
+}
+int lobby_handed_over(const Lobby *l) { return l && l->ses && ses_handed_over(l->ses); }
 uint32_t lobby_migrated_at(const Lobby *l, int *new_host)
 {
     if (new_host) *new_host = l->host_node;
@@ -805,6 +833,10 @@ void lobby_set_masters(Lobby *l, const char *list)
     l->masters = masters_parse(list, l->master, l->master_port, MASTERS_MAX);
     l->master_ms = 0;
     for (int i = 0; i < l->masters; i++) udp_add_relay(l->udp, l->master[i], l->master_port[i]); /* (their relayed packets) */
+    /* an internet server: this machine's router asked to forward the lobby's port to it (upnp.c), so the others reach it
+     * directly, not through the relay (the router then mostly keeps that port for its packets out too: the master's view
+     * of this machine, which it gives the others, is the forwarded one) */
+    if (l->masters && !l->loopback) upnp_start(udp_port(l->udp));
     if (l->masters && !l->host && getenv("TM2PC_NET_FORCE_RELAY")) { /* tests: through the relay from the start */
         char a[48];
         if (udp_node_addr(l->udp, 0, a)) udp_relay_to(l->udp, a, udp_node_port(l->udp, 0));

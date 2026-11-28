@@ -429,13 +429,32 @@ static uint32_t read_disc(const char *path, uint32_t at, uint32_t end)
     }
     return size;
 }
-/* A model larger than the slot's copy (128 KB; Joodeh's high-poly cars): read into a buffer of the slot's own and drawn
- * where it is (decomp request 130, portCarSelLoadInPlace, CAR_PROFILES.md 5.1). The buffers are the top of MOD_FILES,
- * 320 KB a slot (car select's TMS reads stay under them; a match's mod load comes after car select and drops them first:
- * carsel_inplace_drop). A buffer must stay unchanged until its slot is loaded again or unloaded. */
-#define CARSEL_BIG_BYTES 0x50000u
-#define CARSEL_BIG(k) (MOD_FILES_END - CARSEL_BIG_BYTES * (uint32_t)(CARSEL_LOADS - (k)))
-static int carsel_inplace[CARSEL_LOADS]; /* (slot k drawn from its buffer) */
+/* A model larger than the slot's copy (128 KB; Joodeh's high-poly cars): read into a room of its own and drawn where it
+ * is (decomp request 130, portCarSelLoadInPlace, CAR_PROFILES.md 5.1). The rooms are the top of MOD_FILES (1.6 MB), each
+ * as big as its model, stacked down from the top (320 KB a slot until v1.0.24: Joodeh's 400 KB Warthog did not fit);
+ * car select's TMS reads stay under them, a match's mod load comes after car select and drops them first
+ * (carsel_inplace_drop). A room stays unchanged until its slot is loaded again or unloaded. */
+enum { CARSEL_TMS_ROOM = 0x60000 }; /* (the TMS's room under the models at least: a car's textures, 384 KB) */
+static int carsel_inplace[CARSEL_LOADS]; /* (slot k drawn from its room) */
+static uint32_t carsel_room[CARSEL_LOADS]; /* (its room's start) */
+static uint32_t carsel_lowest(int but) /* the lowest room in use (slot `but` left out: its own is about to go) */
+{
+    uint32_t low = MOD_FILES_END;
+    for (int k = 0; k < CARSEL_LOADS; k++)
+        if (k != but && carsel_inplace[k] && carsel_room[k] < low) low = carsel_room[k];
+    return low;
+}
+static uint32_t file_bytes(const char *dir, const char *name)
+{
+    char path[700];
+    snprintf(path, sizeof path, "%s%s", dir, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fclose(f);
+    return n > 0 ? (uint32_t)n : 0;
+}
 static void carsel_inplace_drop(void) /* every slot drawn from its buffer off the carousel (its buffer free again) */
 {
     static uint32_t unload = 1;
@@ -446,11 +465,9 @@ static void carsel_inplace_drop(void) /* every slot drawn from its buffer off th
             carsel_inplace[k] = 0;
         }
 }
-static uint32_t carsel_tms_end(void) /* car select's TMS reads: under the buffers in use */
+static uint32_t carsel_tms_end(void) /* car select's TMS reads: under the rooms in use */
 {
-    for (int k = 0; k < CARSEL_LOADS; k++)
-        if (carsel_inplace[k]) return CARSEL_BIG(k);
-    return MOD_FILES_END;
+    return carsel_lowest(-1);
 }
 void mod_cars_carsel_frame(void)
 {
@@ -511,11 +528,17 @@ void mod_cars_carsel_frame(void)
                 carsel_inplace[k] = 0;
             }
             tms_n = read_into(mod->dir, own ? "carselect.tms" : "car.tms", tms, carsel_tms_end());
-            if (!dmd_n && tms_n && inplace_fn && tms + tms_n <= CARSEL_BIG(k)) { /* larger than the slot's copy: in place */
-                dmd = CARSEL_BIG(k);
-                dmd_n = read_into(mod->dir, own ? "carselect.dmd" : "car.dmd", dmd, dmd + CARSEL_BIG_BYTES);
+            uint32_t want = file_bytes(mod->dir, own ? "carselect.dmd" : "car.dmd");
+            uint32_t at = (carsel_lowest(k) - want) & ~3u; /* (its room: under the others', as big as it is) */
+            if (!dmd_n && tms_n && inplace_fn && want && want < carsel_lowest(k) - MOD_FILES &&
+                at >= ((MOD_FILES + (tms_n > CARSEL_TMS_ROOM ? tms_n : CARSEL_TMS_ROOM) + 3) & ~3u)) { /* larger than the
+                                                                                    * slot's copy: in place */
+                dmd = carsel_room[k] = at;
+                dmd_n = read_into(mod->dir, own ? "carselect.dmd" : "car.dmd", dmd, dmd + want);
                 big = dmd_n != 0;
-            }
+            } else if (!dmd_n && want > CARSEL_DMD_BYTES)
+                fprintf(stderr, "mods: car select: car %d's model (%u bytes) does not fit the room left (%u bytes)\n", number,
+                        want, carsel_lowest(k) - MOD_FILES - (tms_n > CARSEL_TMS_ROOM ? tms_n : CARSEL_TMS_ROOM));
         }
         uint32_t index = (uint32_t)number | (dt2 ? 0x10000u : 0u); /* (TM2_CARSEL_DT_PHASE2: the head alone) */
         int r = dmd_n && tms_n ? (int)guest_call7(big ? inplace_fn : load_fn, (uint32_t)k, index, dmd, dmd_n, tms, tms_n, 0) : 0;

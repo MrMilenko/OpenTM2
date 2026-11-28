@@ -3928,7 +3928,10 @@ static void split_target_panel(int who)
     static int off = -1; /* (tests: TM2PC_NO_SPLIT_TARGET=1, the game's split HUD alone) */
     if (off < 0) off = getenv("TM2PC_NO_SPLIT_TARGET") != NULL;
     if (off) return;
-    if (guest_call(GA(0x80121560u), 0, 0, 0, 0) == 2) return; /* gameGetMode: the co-op tournament's split HUD draws it */
+    /* the co-op tournament's split HUD draws it itself: the settings' mode byte (2), as everywhere here. (Until v1.0.25 a
+     * call to 0x80121560, taken for gameGetMode: 16 bytes into bitmapInit, no function there; nothing ran, a junk answer,
+     * and "call to unknown address 80123F24" in the log every frame of a side-by-side split, KinggzZ's logs) */
+    if (mem_r8(&M.cpu, GA(0x8016475Cu)) == 2) return;
     /* (the split HUD has sent its list (its DrawOTag) by now: the panel in an order table of our own, as the banner's) */
     const uint32_t ot = 0x80DF6C08u; /* (high RAM: an order table of 2, between BANNER_OT's and its sprites) */
     hudlay_force(G_TL);

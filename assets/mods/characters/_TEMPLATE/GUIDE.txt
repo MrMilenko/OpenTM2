@@ -16,11 +16,11 @@ drivers.
 
 Making one
 ----------
-1. Run tm2pc.exe --new-mod character crimson-fury: it makes mods\characters\crimson-fury with a mod.ini, its id and
+1. Run OpenTM2.exe --new-mod character crimson-fury: it makes mods\characters\crimson-fury with a mod.ini, its id and
    a new uid filled in. (Or copy this _TEMPLATE folder there and make a uid yourself: ../../README.txt.)
 2. Edit mod.ini: the character's name, your name, and its base car (see "The cars" below).
 3. Add the files below.
-4. Run tm2pc.exe --check-mod mods\characters\crimson-fury until it prints OK.
+4. Run OpenTM2.exe --check-mod mods\characters\crimson-fury until it prints OK.
 5. Start the game. In car select, press Left from Roadkill (or go Right past the last car): your character is there.
    Options > Mods turns each character on or off.
 
@@ -208,7 +208,7 @@ The limits:
     length          at most 2 minutes
     file            at most 40 MB (2 minutes with the command above: about 33 MB)
 
-tm2pc.exe --check-mod tells you when the video breaks a rule ("is MPEG-2 video", "has sound that is not MP2",
+OpenTM2.exe --check-mod tells you when the video breaks a rule ("is MPEG-2 video", "has sound that is not MP2",
 "is 1280 x 720", ...). A video that breaks one is never played (the page is shown instead).
 
 

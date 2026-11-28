@@ -435,7 +435,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE,
        ACT_BATTLE_START, ACT_GT_PICK, ACT_GT_LIST, ACT_GT_MODE, ACT_GT_RENAME, ACT_GT_SAVE, ACT_GT_DELETE,
        ACT_GT_DESC, ACT_SURVIVAL_START, ACT_RECHECK_PADS, ACT_LOBBY_CAR, ACT_LOBBY_EDIT, ACT_LOBBY_QUIT, ACT_TOUR_START,
        ACT_NET_MODE, ACT_NET_REFRESH, ACT_NET_JOIN, ACT_NET_NAME, ACT_NET_GAME, ACT_NET_CREATE, ACT_NET_SAY, ACT_NET_START,
-       ACT_NET_LEAVE, ACT_NET_PL_ADD, ACT_NET_PL_REMOVE, ACT_NET_PLAYER, ACT_NET_CAR, ACT_NET_KICK, ACT_NET_VOTEKICK,
+       ACT_NET_LEAVE, ACT_NET_PL_ADD, ACT_NET_PL_REMOVE, ACT_NET_PLAYER, ACT_NET_CAR, ACT_NET_KICK, ACT_NET_VOTEKICK, ACT_NET_MAKE_HOST,
        ACT_NET_ADDRESS, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
        ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_NET_MODS_GET, ACT_NET_PASSWORD }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
@@ -3125,8 +3125,12 @@ static int net_sync(void)
     if (migrated && migrated != migrated_seen) { /* the host left: the machine there longest is the host now */
         migrated_seen = migrated;
         char line[64];
-        if (new_host == me) snprintf(line, sizeof line, "Host dropped. You are the host now.");
-        else snprintf(line, sizeof line, "Host dropped. %s is the host now.", v->m[new_host].count ? v->m[new_host].p[0].name : "Another player");
+        const char *who = v->m[new_host].count ? v->m[new_host].p[0].name : "Another player";
+        if (lobby_handed_over(l)) { /* (Make host: the old host gave it, and joins again as a player) */
+            if (new_host == me) snprintf(line, sizeof line, "The host handed you the server. You are the host now.");
+            else snprintf(line, sizeof line, "The host handed the server to %s.", who);
+        } else if (new_host == me) snprintf(line, sizeof line, "Host dropped. You are the host now.");
+        else snprintf(line, sizeof line, "Host dropped. %s is the host now.", who);
         net_chat_add("SERVER", line);
         if (lobby_is_host(l) && !net_server.host) { /* this PC: the server's game kept as it was (the playlist was the old host's) */
             static NetSettings kept;
@@ -3146,6 +3150,33 @@ static int net_sync(void)
             if (getenv("TM2PC_NET_TEST_MIGRATE_START")) net_test_start_at = SDL_GetTicks() + 3000; /* tests: the new host starts */
         }
         out = NET_REBUILD;
+    }
+    { /* (host) the server handed over (Make host): everyone has the word, so this machine leaves and joins the new host */
+        static const char *test_at; /* tests: TM2PC_NET_TEST_HANDOVER_MS=T, the host hands the server to the last machine
+                                     * T ms after the game started, in the lobby (not the longest there: the choice shows) */
+        static int test_read;
+        if (!test_read) { test_read = 1; test_at = getenv("TM2PC_NET_TEST_HANDOVER_MS"); }
+        if (test_at && SDL_GetTicks() >= strtoull(test_at, NULL, 10) && lobby_is_host(l) && !netplay_in_match()) {
+            test_at = NULL;
+            int last = -1;
+            for (int k = 0; k < SES_MAX_NODES; k++) if (lobby_view(l)->m[k].present && k != lobby_node(l)) last = k;
+            if (last >= 0) lobby_hand_over(l, last);
+        }
+        char addr[48];
+        uint16_t port;
+        if (lobby_is_host(l) && lobby_handover_ready(l, addr, &port)) {
+            char where[64];
+            snprintf(where, sizeof where, "%s:%u", addr, (unsigned)port);
+            char pw[LOBBY_PASSWORD];
+            snprintf(pw, sizeof pw, "%s", net_server.visibility ? net_server.password : "");
+            fprintf(stderr, "network: the server handed over; joining it again at %s\n", where);
+            netplay_leave();
+            net_in_server = net_hosting = 0;
+            net_server.host = 0;
+            snprintf(net_join_password, sizeof net_join_password, "%s", pw);
+            net_named(6, where); /* (as a join by address: the lobby again, as a player) */
+            return NET_REBUILD;
+        }
     }
     if (lobby_is_host(l) && net_countdown) {
         int left = net_countdown < 0 ? 0 : NET_COUNTDOWN - (int)((SDL_GetTicks() - net_countdown_at) / 1000);
@@ -3802,9 +3833,11 @@ static void net_server_rows(void)
     rows[row_count - 1].act = ACT_NET_LEAVE;
 }
 /* a player's page (X on the lobby's cell): you: car select, team; another: mute, kick (the host) or a vote, a friend */
-static int get_net_mute(int i) { return netplay_lobby() && i < net_remote_n ? (int)((net_mute_node >> net_remote_node[i]) & 1) : (int)((net_muted >> i) & 1); }
+static int get_net_mute(int i) { if (i < 0 || i >= 32) return 0; /* (a stale page: no player) */
+    return netplay_lobby() && i < net_remote_n ? (int)((net_mute_node >> net_remote_node[i]) & 1) : (int)((net_muted >> i) & 1); }
 static void set_net_mute(int i, int v)
 {
+    if (i < 0 || i >= 32) return; /* (a stale page, a player gone: the old host's after a handover read before the list) */
     net_muted = v ? net_muted | 1u << i : net_muted & ~(1u << i);
     if (netplay_lobby() && i < net_remote_n) /* (a real server: the machine) */
         net_mute_node = v ? net_mute_node | 1u << net_remote_node[i] : net_mute_node & ~(1u << net_remote_node[i]);
@@ -3898,6 +3931,11 @@ static void net_player_rows(void)
                  net_server.host ? "Remove them from the server." : "Ask the server to remove them (a vote of the players).");
         rows[row_count - 1].act = net_server.host ? ACT_NET_KICK : ACT_NET_VOTEKICK;
         rows[row_count - 1].arg = id - 20;
+        if (net_server.host && netplay_lobby() && !netplay_in_match()) { /* (the user's: the server handed over, in the lobby) */
+            add_page("Make host", PAGE_ACTION, "Give them the server: they host it from now on. You stay in as a player.");
+            rows[row_count - 1].act = ACT_NET_MAKE_HOST;
+            rows[row_count - 1].arg = id - 20;
+        }
         const LobbyView *fv = netplay_lobby() && id - 20 < net_remote_n ? lobby_view(netplay_lobby()) : NULL;
         const uint8_t *oid = fv ? fv->m[net_remote_node[id - 20]].p[net_remote_local[id - 20]].online_id : NULL;
         static const uint8_t none[MASTER_ID_BYTES];
@@ -4321,6 +4359,18 @@ static int net_action(int act, int arg)
         if (arg >= 0 && arg < 4 && netplay_lobby()) net_car[arg] = net_skin[arg] = -1; /* (a server's lobby: sent) */
         fprintf(stderr, "lobby: player %d's car random\n", arg + 1);
         return NET_BACK;
+    case ACT_NET_MAKE_HOST: { /* the server to that machine: every machine told, then this one leaves and joins it again
+                               * (net_sync, lobby_handover_ready); the others carry on as after a host leaving */
+        int who = arg >= 0 && arg < net_remote_n ? arg : 0;
+        if (netplay_lobby() && !netplay_in_match()) {
+            lobby_hand_over(netplay_lobby(), net_remote_node[who]);
+            char msg[64];
+            snprintf(msg, sizeof msg, "Making %s the host...", net_remote[who].name);
+            net_chat_add("SERVER", msg);
+            fprintf(stderr, "network: %s\n", msg);
+        }
+        return NET_BACK;
+    }
     case ACT_NET_KICK:
     case ACT_NET_VOTEKICK: {
         char msg[64];

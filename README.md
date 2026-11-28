@@ -30,14 +30,14 @@ OpenTM2 includes no game files. You need your own copy of Twisted Metal 2 for th
 ## Playing
 
 1. Download the latest release from [Releases](https://github.com/Tokatta007/OpenTM2/releases) and unzip it anywhere.
-2. Start `tm2pc.exe`. The first time, a setup window asks for your game discs:
+2. Start `OpenTM2.exe`. The first time, a setup window asks for your game discs:
    - **The PlayStation disc (USA), needed:** a disc image as a `.cue` file with its `.bin` file(s). Extract the `.cue`
      and all its `.bin` files into one folder, then choose the `.cue`.
    - **The 1997 PC version, optional, but highly recommended:** its disc image (`.iso`, `.cue`/`.bin`, `.mdf`/`.mds` or `.img`/`.ccd`) or installed folder. With it, the menus and arena textures are
      sharper.
 3. OpenTM2 makes its menu pictures from your discs (nothing made from them leaves your PC) and starts the game.
 
-New versions are offered when you start the game (`check = off` under `[update]` in `tm2pc.ini` turns that off).
+New versions are offered when you start the game (`check = off` under `[update]` in `OpenTM2.ini` turns that off).
 With [RecompLauncher](https://recomplauncher.com), the launcher asks for your discs, runs the setup and installs the
 updates itself.
 

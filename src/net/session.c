@@ -8,7 +8,7 @@
 enum { MAGIC = 0x4E54, P_INPUT = 1, P_REL = 2, P_HASH = 3, P_VOICE = 4, P_BYE = 5 }; /* packets */
 enum { R_SLOT = 1, R_NODE = 2, R_STATE = 3, R_JOIN = 4, R_CHAT = 5, R_VOTE_START = 6, R_VOTE = 7, R_VOTE_TALLY = 8,
        R_KICK_VOTE = 9, R_KICK_STATE = 10, R_KICKED = 11, R_APP = 12, R_BASE = 13, R_BASE_ASK = 14,
-       R_FILL = 15 }; /* reliable messages */
+       R_FILL = 15, R_NEXT_HOST = 16 }; /* reliable messages */
 /* (host) a late machine: the host decides its inputs (its last input repeated: host_fill) at once with Laggy players: PLAY
  * ON (the default, ses_set_fill_ms 0), after this long with a wait given, never with WAIT (-1). TM2PC_NET_NO_FILL=1: never */
 enum { FILL_MS = 150 };
@@ -89,6 +89,9 @@ struct Session {
     uint32_t watchers;             /* the machines of spectators (ses_set_watchers): a new host only if no other is left */
     uint32_t fill_since[RB_MAX_SLOTS]; /* (host) since when the host has been held on this slot's inputs (0: not held) */
     int fill_logged;
+    int handed_over;               /* the last host change was a handover (R_NEXT_HOST), not the host dropping */
+    int next_host;                 /* the host's choice of the next host (R_NEXT_HOST, a handover; -1: none, the machine
+                                    * there longest) */
     int fill_ms;                   /* (host) the wait before it decides (0: none; ses_set_fill_ms) */
     uint32_t migrate_ms, departed; /* (a new host) the slots of the host that left: ended once the inputs are in */
     uint32_t send_all_until;       /* (a machine, the host moved) every slot's inputs to the new host until then */
@@ -346,7 +349,11 @@ static void handle_rel(Session *s, int from, const uint8_t *m, int len, uint32_t
 {
     const uint8_t *q = m;
     int kind = (int)g8(&q);
-    if (kind == R_FILL && len >= 7) { /* the host decided these steps of this machine's slot (it was too late) */
+    if (kind == R_NEXT_HOST && len >= 2) { /* the host hands the server over: this machine takes over when it leaves */
+        int n = (int)g8(&q);
+        s->next_host = n >= 0 && n < SES_MAX_NODES ? n : -1;
+        fprintf(stderr, "session: the host hands over to machine %d\n", s->next_host);
+    } else if (kind == R_FILL && len >= 7) { /* the host decided these steps of this machine's slot (it was too late) */
         int slot = (int)g8(&q);
         int32_t start = (int32_t)g32(&q);
         int count = (int)g8(&q), changed = 0;
@@ -518,6 +525,7 @@ static Session *alloc_session(int node, int host, const NetTransport *net, const
     if (!s) return NULL;
     s->node = node;
     s->host = host;
+    s->next_host = -1;
     s->delay = delay;
     s->magic = MAGIC;
     s->net = *net;
@@ -627,6 +635,10 @@ static void node_left(Session *s, int n, uint32_t now_ms)
     /* the host left: the machine there longest (the lowest number) carries on as the host; a spectators' machine only
      * when no player's is left (every machine has the same list from the lobby: the same choice everywhere) */
     int next = -1;
+    int want = s->next_host; /* (a handover: the machine the host chose, if it is still here) */
+    if (want >= 0 && want < SES_MAX_NODES && want != n && (want == s->node || s->peer[want].present)) next = want;
+    s->handed_over = next == want; /* (the UI's words: handed over, not dropped) */
+    s->next_host = -1;
     for (int pass = 0; pass < 2 && next < 0; pass++)
         for (int o = 0; o < SES_MAX_NODES; o++)
             if (o != n && (o == s->node || s->peer[o].present) && (pass || !((s->watchers >> o) & 1))) { next = o; break; }
@@ -1074,6 +1086,15 @@ int ses_checksum(const Session *s, int32_t step, uint32_t *out)
     if (s->host != s->node && step - 1 > s->host_has) return 0;
     return rb_checksum(s->rb, step, out);
 }
+/* (host) the server to machine n: every machine told (R_NEXT_HOST); when this one then leaves, n takes over (node_left) */
+void ses_hand_over(Session *s, int n)
+{
+    if (s->host != s->node || n < 0 || n >= SES_MAX_NODES || n == s->node || !s->peer[n].present) return;
+    uint8_t m[2] = {R_NEXT_HOST, (uint8_t)n};
+    for (int o = 0; o < SES_MAX_NODES; o++) if (o != s->node && s->peer[o].present) rel_send(s, o, m, 2);
+    s->next_host = n;
+}
+int ses_handed_over(const Session *s) { return s->handed_over; }
 void ses_set_fill_ms(Session *s, int ms) { s->fill_ms = ms < 0 ? -1 : ms; }
 void ses_on_events(Session *s, const SesEvents *ev) { s->ev = *ev; }
 void ses_set_away(Session *s, int away) { s->away_self = away & 3; }

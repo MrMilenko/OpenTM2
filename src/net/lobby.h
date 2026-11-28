@@ -185,5 +185,8 @@ LanSearch *lobby_master_search(const char *masters, int loopback); /* every mast
 void lobby_set_masters(Lobby *l, const char *list); /* "host:port, host:port" (each listed on all of them) */
 enum { MASTERS_MAX = 8 };
 int masters_parse(const char *list, char addr[][48], uint16_t port[], int max);
+int lobby_handed_over(const Lobby *l); /* the last host change was a handover (Make host), not the host dropping */
+void lobby_hand_over(Lobby *l, int node);                         /* (host) the server to that machine */
+int lobby_handover_ready(const Lobby *l, char addr[48], uint16_t *port); /* (host) leave now, then join there */
 void lobby_lan_search_free(LanSearch *s);
 #endif
