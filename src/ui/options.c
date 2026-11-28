@@ -8472,7 +8472,9 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
     static const char *const legend_music[] = {SQUARE " = PLAYBACK", ARROWS " = SONG", CIRCLE " = BACK"};
     static const char *const legend_profile[] = {CROSS " = SIGN IN", SQUARE " = EDIT", CIRCLE " = BACK"};
     if (sel >= 0 && rows[sel].profile) {
-        draw_legend(&v, legend_profile, startup || !profile_signed_in() ? 2 : 3);
+        static const char *const legend_profile_first[] = {CROSS " = SIGN IN", SQUARE " = EDIT", CIRCLE " = QUIT"}; /* (the
+                                                                     * outermost page: Circle asks to quit the game) */
+        draw_legend(&v, startup || !profile_signed_in() ? legend_profile_first : legend_profile, 3);
         return;
     }
     if (page == PAGE_BATTLE_TYPES && sel >= 0 && rows[sel].act == ACT_GT_PICK) {
@@ -8500,8 +8502,8 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
         return;
     }
     if (page == PAGE_PROFILES && (startup || !profile_signed_in())) { /* there is no going back yet */
-        static const char *const legend_new[] = {CROSS " = SELECT"};
-        draw_legend(&v, legend_new, 1);
+        static const char *const legend_new[] = {CROSS " = SELECT", CIRCLE " = QUIT"}; /* (Circle: the quit question) */
+        draw_legend(&v, legend_new, 2);
         return;
     }
     if (capturing < 0 && sel >= 0 && rows[sel].music) {
@@ -9596,7 +9598,13 @@ static int run(PageId start)
                 dirty = 1;
                 pressed = 0;
             } else if (page == PAGE_PROFILES && (startup || !profile_signed_in()) && (pressed & (B_CIRCLE | B_SELECT))) {
-                pressed = 0; /* someone must sign in first */
+                /* someone must sign in first; Circle here, the menus' outermost page, asks to quit the game (Escape's
+                 * question: YES quits, NO stays; Gibbers' wish, 2026-11-28) */
+                if (pressed & B_CIRCLE) {
+                    void ui_quit_ask(void);
+                    ui_quit_ask();
+                }
+                pressed = 0;
             }
             if (r->music && (pressed & (B_SQUARE | B_LEFT | B_RIGHT))) {
                 if (pressed & B_SQUARE) next_playback(r->arg);
