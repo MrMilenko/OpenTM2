@@ -5957,6 +5957,7 @@ static void team_score_print(CPU *c, int p, int x, int y)
         for (uint32_t o = 0; o < 12; o += 4) mem_w32(c, sprites + o, mem_r32(c, GA(0x80181E28u) + o)); /* (font 2's draw mode) */
         guest_call(GA(0x80141938u), ot, 2, 0, 0); /* ClearOTagR */
         guest_call7(GA(0x80113A14u), (uint32_t)font, (uint32_t)tx, (uint32_t)y, sprites, sprites + 12, text, ot);
+        score_dash_raise(sprites + 12, num); /* (a team below 0, a suicide's: its minus raised, as the score line's) */
         guest_call(GA(0x80141A30u), ot + 4, 0, 0, 0); /* DrawOTag */
     }
     vp_font_color_put(font, font_was);
