@@ -201,7 +201,7 @@ extern int hudstyle_box_ok[4], hudstyle_box_left[4], hudstyle_box_bottom[4]; /* 
 int hudstyle(void);
 typedef struct { float radar_top, radar_left, bar_top, bar_bot, feed_top, lives_bot, lives_left, box_bot, fix_bot, bl_bot, bl_left; } HudSeen;
 static HudSeen seen[4];
-static struct { float tm, feed, blx, bly; int key, mode; uint64_t at; } fix[4]; /* mode: the feed's place (feed_corner) */
+static struct { float tm, feed, blx, bly; int key, mode, bar_seen; uint64_t at; } fix[4]; /* mode: the feed's place (feed_corner) */
 static int feed_on, feed_corner; /* feed_corner: 1 its corner (the radar's top), 2 under the bar, 3 under the mirror */
 int vp_watch_hud(int player);
 static void seen_reset(HudSeen *m)
@@ -250,6 +250,7 @@ static void fix_update(int p) /* the last frame's measures into the corrections 
                 fix[p].tm, fix[p].feed, fix[p].blx, fix[p].bly, fix[p].mode);
     float *f[4] = {&fix[p].tm, &fix[p].feed, &fix[p].blx, &fix[p].bly};
     for (int i = 0; i < 4; i++) if (*f[i] > lim || *f[i] < -lim) *f[i] = 0; /* (something else moved: start over) */
+    fix[p].bar_seen = m->bar_bot > -1e8f; /* (hudlay_bar_empty) */
     seen_reset(m);
 }
 static void measure(int g, int x0, int y0, int x1, int y1, int sprite)
@@ -276,6 +277,14 @@ static void measure(int g, int x0, int y0, int x1, int y1, int sprite)
         if (x0 < m->lives_left) m->lives_left = (float)x0;
     }
     if (!sprite && (g == G_BR || g == G_VIEW) && y1 > -1e8f && (m->box_bot > 1e8f || y1 > m->box_bot)) m->box_bot = (float)y1;
+}
+/* fixes.c: the message bar was not drawn last frame (no words in it): the timer's and team scores' row takes its place,
+ * the kill feed under them (the user's 2026-11-28: nothing above them, they move up) */
+int hudlay_bar_empty(void)
+{
+    if (!active || !hud_rec) return 0;
+    int q = (int)((hud_rec - RB_hudPlayerRecords) / 1900u) & 3;
+    return fix[q].at && !fix[q].bar_seen;
 }
 void hudlay_feed_measure(int on) { feed_on = on; }   /* fixes.c: the kill feed's letters follow */
 void hudlay_player(int p) /* the player whose HUD is laid out (split screen: their own mirror, or none) */
@@ -479,7 +488,7 @@ int hudlay_feed_top(float width)
     feed_corner = 2;
     if (lay.show[G_TM] && !settings_video.hud_no_messages && lay.scale[G_TR] > 0 && lay.bar_r + 3 > lay.vw - 4 - width * lay.scale[G_TR]) {
         int vp_hud_row_under_bar(void); /* fixes.c: the timer or the team scores under the bar: the feed below them */
-        return (int)((lay.bar_b + 2 - lay.vy[G_TR]) / lay.scale[G_TR] + lay.ay[G_TR]) + (vp_hud_row_under_bar() ? 12 : 0);
+        return (int)((lay.bar_b + 2 - lay.vy[G_TR]) / lay.scale[G_TR] + lay.ay[G_TR]) + (vp_hud_row_under_bar() && !hudlay_bar_empty() ? 12 : 0);
     }
     feed_corner = 1; /* (lined up with the radar's top: hudlay_player) */
     return (lay.src == 0 ? 6 : 4) + raised;
