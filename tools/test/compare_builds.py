@@ -430,6 +430,11 @@ def sync_dev(dst, exe):
             for f in (DEV / d).rglob('*'):
                 if f.is_file():
                     copy(f, dst / f.relative_to(DEV))
+            # mirrored: what only the job's folder has goes (an old test mod there changed the car rosters: spect_hud4
+            # differed from frame 23 in port-dev2 only)
+            for f in sorted((dst / d).rglob('*'), key=lambda x: -len(x.parts)):
+                if not (DEV / f.relative_to(dst)).exists():
+                    shutil.rmtree(f) if f.is_dir() else f.unlink()
     for f in DEV.glob(SYNC_FILES_GLOB):
         copy(f, dst / f.name)
     copy(DEV / exe, dst / exe)
