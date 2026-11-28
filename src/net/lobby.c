@@ -1214,14 +1214,15 @@ void lobby_start(Lobby *l, uint32_t seed, int delay, const int8_t car[SES_MAX_NO
     s.seed = seed;
     s.delay = (uint8_t)delay;
     memset(s.first, 0xFF, sizeof s.first);
-    int h = 0;
-    for (int n = 0; n < SES_MAX_NODES; n++) /* (a spectators' machine: none of the start's players; it watches) */
-        if (l->view.m[n].present && l->view.m[n].count && !lobby_node_watches(&l->view.m[n], n, lobby_host_node(l))) {
-            for (int i = 0; i < l->view.m[n].count; i++) /* (a split screen's spectators: a car each, parked out) */
-                if (lobby_player_spectates(&l->view.m[n], i) && h + i < 32) s.spec |= 1u << (h + i);
-            s.first[n] = (uint8_t)h;
-            h += l->view.m[n].count;
-        }
+    int h = 0, order[SES_MAX_NODES], no = lobby_start_order(l->view.m, lobby_host_node(l), order);
+    for (int k = 0; k < no; k++) { /* (a spectators' machine: none of the start's players; it watches. A spectating host's
+                                    * last: lobby_start_order) */
+        int n = order[k];
+        for (int i = 0; i < l->view.m[n].count; i++) /* (a split screen's spectators: a car each, parked out) */
+            if (lobby_player_spectates(&l->view.m[n], i) && h + i < 32) s.spec |= 1u << (h + i);
+        s.first[n] = (uint8_t)h;
+        h += l->view.m[n].count;
+    }
     s.humans = (uint8_t)h;
     memcpy(s.car, car, SES_MAX_NODES);
     memset(s.skin, -1, sizeof s.skin);

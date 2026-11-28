@@ -4008,10 +4008,10 @@ static int net_host_start(void)
     const LobbyView *v = lobby_view(l);
     int8_t cars[SES_MAX_NODES];
     memset(cars, -1, sizeof cars);
-    int humans = 0, players = 0;
-    for (int n = 0; n < SES_MAX_NODES; n++) /* (in the start's order: a spectators' machine none, as lobby_start; a split
-                                             * screen's spectator a car all the same, parked out each round) */
-        for (int i = 0; v->m[n].present && !lobby_node_watches(&v->m[n], n, lobby_host_node(l)) && i < v->m[n].count; i++, humans++) {
+    int humans = 0, players = 0, order[SES_MAX_NODES], no = lobby_start_order(v->m, lobby_host_node(l), order);
+    for (int k = 0; k < no; k++) /* (in the start's order: a spectators' machine none, as lobby_start; a split screen's
+                                  * spectator a car all the same, parked out each round; a spectating host's last) */
+        for (int n = order[k], i = 0; i < v->m[n].count; i++, humans++) {
             if (humans < SES_MAX_NODES) cars[humans] = n == lobby_node(l) ? (int8_t)net_car[i] : v->m[n].p[i].car;
             players += !lobby_player_spectates(&v->m[n], i);
         }
@@ -4040,8 +4040,8 @@ static int net_host_start(void)
         char names[SES_MAX_NODES][32];
         unsigned char ids[SES_MAX_NODES][8];
         int map[PROFILE_SAVE_PLAYERS], h = 0;
-        for (int n = 0; n < SES_MAX_NODES; n++)
-            for (int i = 0; v->m[n].present && !lobby_node_watches(&v->m[n], n, lobby_host_node(l)) && i < v->m[n].count && h < SES_MAX_NODES; i++, h++) {
+        for (int k = 0; k < no; k++)
+            for (int n = order[k], i = 0; i < v->m[n].count && h < SES_MAX_NODES; i++, h++) {
                 snprintf(names[h], sizeof names[h], "%s", v->m[n].p[i].name);
                 memcpy(ids[h], v->m[n].p[i].online_id, 8);
             }
