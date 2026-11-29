@@ -139,7 +139,7 @@ the alias, with the same key and numbers.
 | `car_weapons` | A car's kills by attack. |
 | `arenas` | Matches per arena (`mod`: a mod arena, by its name). |
 | `leaderboards` | Each table's ranked players (10 or more matches in it), best rating first, top 100. `rating`: the OpenSkill rating shown (a careful score: higher is better). |
-| `records` | Survival: the furthest rounds (and a won run's total time), best 10 per player count and difficulty. Co-op Tournament: the fastest time per level, best 10 per player count, difficulty and level. `labels`: the run's players. |
+| `records` | Survival: the most rounds survived (`round`: 10 = all of them, then `won` is true and `time_secs` the whole run's time), best 10 per player count and difficulty. Co-op Tournament: the fastest time per level (`time_secs`), best 10 per player count, difficulty and level. `labels`: the run's players (players without an online ID are left out of the labels, but count in `players`). Only runs with the host's Ranked row on, 2 to 4 machines. |
 
 Attack numbers: 1 Machine gun, 2 Fire missile, 3 Homing missile, 4 Power missile, 5 Napalm, 6 Freeze, 7 Remote bomb,
 8 Mine, 9 Ricochet, 10 Lightning, 11 Ram, 12 Special, 13 Other (a fall, the arena, a car's own weapon).

@@ -163,6 +163,8 @@ int main(int argc, char **argv)
             accounts_result(buf + 2, n - 2, now);
         } else if (buf[1] == MASTER_REPORT) { /* (v1.1.0: a Ranked match's report, in parts) */
             ranked_report(buf + 2, n - 2, now);
+        } else if (buf[1] == MASTER_RECORD) { /* (v1.1.0: a Co-op level won, a Survival run over) */
+            ranked_record(buf + 2, n - 2, now);
         } else if (buf[1] == MASTER_PUNCH && n >= 2 + MASTER_ADDR_BYTES) { /* introduce the asker and its target */
             char to[16];
             uint16_t to_port;

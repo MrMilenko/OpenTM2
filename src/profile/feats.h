@@ -124,6 +124,7 @@ int match_alive(void);
 typedef struct { uint8_t victim, killer, attack, pad; uint16_t secs; } MatchKill;
 enum { MATCH_KILLS_MAX = 512 };
 int match_kills(const MatchKill **out); /* how many (at most MATCH_KILLS_MAX: the first ones kept) */
+int match_seconds(void); /* the gameplay seconds since the round began (a Co-op Tournament level's time) */
 void match_add_points(int slot, int n); /* the car with this object slot */
 int match_points_of(int slot);
 void match_sample(void);          /* tests: a played-out match */

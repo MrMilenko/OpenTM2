@@ -15685,6 +15685,7 @@ static int net_tour_choose(int level, int kind)
         }
     }
 }
+static void net_record_send(int what, int level, int round, int won, int secs); /* (below: v1.1.0's records) */
 static void tournament_after(CPU *c, uint32_t next, int mode, int level)
 {
     const uint32_t S = SETTINGS_BLOCK;
@@ -15692,6 +15693,7 @@ static void tournament_after(CPU *c, uint32_t next, int mode, int level)
     if (runner_result == RUNNER_LOST && next == TITLE_SCREEN) menu_frame_from(&msg_frame);     /* the battle, before GAME OVER */
     int online = net_tour_on && netplay_in_match();
     int won_now = next == NEXT_LEVEL_SCREEN && runner_result == RUNNER_WON, lost_now = runner_result == RUNNER_LOST && next == TITLE_SCREEN;
+    if (online && won_now && netplay_lobby()) net_record_send(1, level, 0, 1, match_seconds()); /* (v1.1.0: the level's time) */
     if (online && (won_now || lost_now)) { /* online: no saves; player 1 chooses, the others follow */
         int choice = net_tour_choose(level, won_now ? 0 : 1);
         if (choice == TOUR_DEC_CONTINUE) {
@@ -18193,23 +18195,79 @@ static int match_winner(int result, int mode, char *title, size_t n)
  * (judged here and again on the master), each player's result and every kill. The machines and computer cars as the
  * match had them (not the lobby's now: a player may have left). Guests (no online id) and a split screen's spectators
  * are left out; a guest's kills name no one */
-static void net_stats_report(int team)
+int vp_survival_seconds(void); /* vplus/fixes.c */
+static int net_match_rules(RankedRules *r) /* the rules as the match has them: its machines and computer cars */
 {
     const LobbyView *lv = lobby_view(netplay_lobby());
-    RankedRules r;
-    if (!net_ranked_rules(&r)) return;
-    r.machines = 0;
+    if (!net_ranked_rules(r)) return 0;
+    r->machines = 0;
     for (int n = 0; n < SES_MAX_NODES; n++) {
         if (lv->start.first[n] == 0xFF || !lv->m[n].count) continue;
         int plays = 0;
         for (int i = 0; i < lv->m[n].count; i++) plays |= !lobby_player_spectates(&lv->m[n], i);
-        r.machines += plays;
+        r->machines += plays;
     }
-    r.cpus = 0;
-    for (int i = 0; i < match_cars(); i++) r.cpus += match_car(i)->ai >= 0;
+    r->cpus = 0;
+    for (int i = 0; i < match_cars(); i++) r->cpus += match_car(i)->ai >= 0;
+    return 1;
+}
+/* v1.1.0's records (net/master.h RECORD): a Co-op Tournament level won (what 1: its time) or a Survival run over (what 0:
+ * the round reached, won, the run's time), the host's Ranked on, 2-4 machines; the game's own tournament only (not a
+ * custom one). The same on every machine */
+static void net_record_send(int what, int level, int round, int won, int secs)
+{
+    const LobbyView *lv = lobby_view(netplay_lobby());
+    RankedRules r;
+    if (!net_match_rules(&r)) return;
     RankedVerdict v = ranked_judge(&r);
-    if (v.table == RANK_NONE || v.table == RANK_RECORDS) { /* (Co-op and Survival's records: their own report, later) */
-        fprintf(stderr, "stats: not reported (%s)\n", v.why ? v.why : "records");
+    const NetSettings *ns = lv->settings_len == (int)sizeof(NetSettings) ? (const NetSettings *)lv->settings : NULL;
+    if (v.table != RANK_RECORDS || (what == 1 && ns && ns->tour_custom)) {
+        if (v.why) fprintf(stderr, "stats: no record (%s)\n", v.why);
+        return;
+    }
+    uint8_t m[400], *w = m;
+    for (int k = 0; k < 4; k++) *w++ = (uint8_t)(lv->start.seed >> (8 * k));
+    for (int k = 0; k < 3; k++) *w++ = (uint8_t)(lv->starts >> (8 * k));
+    *w++ = (uint8_t)level; /* (the key: the run, and its level) */
+    *w++ = MASTER_REPORT_FORMAT; *w++ = (uint8_t)what;
+    char ver[12] = {0};
+    strncpy(ver, update_current(), sizeof ver);
+    memcpy(w, ver, 12); w += 12;
+    ranked_pack(&r, w); w += MASTER_RULES_BYTES;
+    *w++ = (uint8_t)(ns ? ns->tour_difficulty % 3 : 1);
+    *w++ = (uint8_t)level;
+    char an[24] = {0};
+    strncpy(an, arena_name(what == 1 ? level : mem_r8(&M.cpu, GA(0x8016475Cu) + 24)), sizeof an - 1); /* (the arena played) */
+    memcpy(w, an, 24); w += 24;
+    *w++ = (uint8_t)round; *w++ = (uint8_t)(won != 0);
+    for (int k = 0; k < 4; k++) *w++ = (uint8_t)((uint32_t)secs >> (8 * k));
+    int players = 0;
+    uint8_t *count = w + 1, *ids = w + 2;
+    static const uint8_t none[MASTER_ID_BYTES];
+    *count = 0;
+    for (int n = 0; n < SES_MAX_NODES; n++)
+        for (int i = 0; lv->start.first[n] != 0xFF && i < lv->m[n].count; i++) {
+            if (lobby_player_spectates(&lv->m[n], i)) continue;
+            players++;
+            const uint8_t *oid = lv->m[n].p[i].online_id;
+            if (!memcmp(oid, none, MASTER_ID_BYTES) || *count >= 4) continue;
+            memcpy(ids + *count * MASTER_ID_BYTES, oid, MASTER_ID_BYTES);
+            (*count)++;
+        }
+    *w = (uint8_t)players;
+    w = ids + *count * MASTER_ID_BYTES;
+    int sent = friends_send(MASTER_RECORD, m, (int)(w - m));
+    fprintf(stderr, "stats: %s the record: %s, level %d, round %d%s, %d s, %d players\n", sent ? "sent" : "no masters for",
+            what ? "co-op" : "survival", level, round, won ? " (won)" : "", secs, players);
+}
+static void net_stats_report(int team)
+{
+    const LobbyView *lv = lobby_view(netplay_lobby());
+    RankedRules r;
+    if (!net_match_rules(&r)) return;
+    RankedVerdict v = ranked_judge(&r);
+    if (v.table == RANK_NONE || v.table == RANK_RECORDS) { /* (Co-op and Survival: net_record_send) */
+        if (v.why) fprintf(stderr, "stats: not reported (%s)\n", v.why);
         return;
     }
     uint8_t m[1200], *w = m, key[8]; /* (the key: the same on every machine, the match's seed and its number) */
@@ -18393,7 +18451,11 @@ static int battle_results(int result, int mode)
         fprintf(stderr, "challenge match: %s kills %d deaths %d damage %d place %d\n", name, match_car(i)->kills,
                 match_car(i)->deaths, match_car(i)->damage, match_car(i)->place);
     }
-    if (netplay_in_match() && netplay_lobby()) net_stats_report(team); /* online: a Ranked match's report to the masters */
+    if (netplay_in_match() && netplay_lobby()) { /* online: a Ranked match's report to the masters; Survival's run, a record */
+        if (survival_on) net_record_send(0, 0, result == 3 ? vp_survival_round() : vp_survival_round() - 1, result == 3,
+                                         vp_survival_seconds());
+        else net_stats_report(team);
+    }
     if (results_skip) return 0; /* (a custom tournament's stage: counted, no screen) */
     if (trun.versus) { /* a Versus Tournament's stage: the standings a while, then on (no choices: every machine the same) */
         if (versus_final_on()) { /* the players' medals to their Stats (each machine its own players) */

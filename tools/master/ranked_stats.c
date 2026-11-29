@@ -69,7 +69,44 @@ typedef struct {
     uint8_t kb[KILLS * MASTER_REPORT_KILL_BYTES];
     uint64_t h;
 } Sender;
-typedef struct { int used, done; uint8_t key[8]; uint32_t at; Sender s[SENDERS]; int ns; } Pend;
+typedef struct { int used, done, kind; uint8_t key[8]; uint32_t at; Sender s[SENDERS]; int ns; } Pend; /* kind: 0 a REPORT, 1 a RECORD */
+/* the records (Co-op and Survival): the best RUNS_KEPT of each table (Survival: players, difficulty; Co-op: players,
+ * difficulty, level) */
+enum { RUNS_KEPT = 10, RUNS_MAX = 4096 };
+typedef struct {
+    uint8_t what, players, diff, level, round, won, nid;
+    uint32_t secs;
+    int64_t date;
+    uint8_t ids[4][MASTER_ID_BYTES];
+    char arena[25];
+} Run;
+static Run runs[RUNS_MAX];
+static int nruns;
+static int run_better(const Run *a, const Run *b) /* a before b in its table */
+{
+    if (a->what == 0) {
+        if (a->round != b->round) return a->round > b->round;
+        if (a->won != b->won) return a->won > b->won;
+        if (a->won && a->secs != b->secs) return a->secs < b->secs;
+    } else if (a->secs != b->secs) return a->secs < b->secs;
+    return a->date < b->date;
+}
+static int same_table(const Run *a, const Run *b)
+{
+    return a->what == b->what && a->players == b->players && a->diff == b->diff && (a->what == 0 || a->level == b->level);
+}
+static void run_add(const Run *r) /* kept if among its table's best */
+{
+    int n = 0, worst = -1;
+    for (int i = 0; i < nruns; i++)
+        if (same_table(&runs[i], r)) { n++; if (worst < 0 || run_better(&runs[worst], &runs[i])) worst = i; }
+    if (n >= RUNS_KEPT) {
+        if (!run_better(r, &runs[worst])) return;
+        runs[worst] = *r;
+        return;
+    }
+    if (nruns < RUNS_MAX) runs[nruns++] = *r;
+}
 static Pend *pend;
 
 /* ---- players ---- */
@@ -305,7 +342,7 @@ void ranked_report(const uint8_t *d, int n, uint32_t now)
         return;
     Pend *pd = NULL, *free_one = NULL;
     for (int k = 0; k < PEND; k++) {
-        if (pend[k].used && !memcmp(pend[k].key, q, 8)) pd = &pend[k];
+        if (pend[k].used && pend[k].kind == 0 && !memcmp(pend[k].key, q, 8)) pd = &pend[k];
         if (!pend[k].used && !free_one) free_one = &pend[k];
     }
     if (!pd) {
@@ -359,6 +396,64 @@ void ranked_report(const uint8_t *d, int n, uint32_t now)
     apply(s->p0, s->kb, s->nk);
 }
 
+/* a RECORD: counted as a REPORT is (most of its machines, 2 at least, the same; the rules judged again here) */
+void ranked_record(const uint8_t *d, int n, uint32_t now)
+{
+    const int H = MASTER_ID_BYTES + MASTER_SECRET_BYTES, BODY = 1 + 1 + 12 + MASTER_RULES_BYTES + 1 + 1 + 24 + 1 + 1 + 4 + 1 + 1;
+    if (n < H + 8 + BODY || accounts_who(d) < 0) return;
+    const uint8_t *q = d + H, *b = q + 8;
+    int len = n - H - 8, count = b[BODY - 1];
+    if (b[0] != MASTER_REPORT_FORMAT || b[1] > 1 || count > 4 || len < BODY + count * MASTER_ID_BYTES || len > P0_MAX) return;
+    len = BODY + count * MASTER_ID_BYTES;
+    int listed = 0;
+    for (int i = 0; i < count; i++) listed |= !memcmp(b + BODY + i * MASTER_ID_BYTES, d, MASTER_ID_BYTES);
+    if (!listed) return;
+    Pend *pd = NULL, *free_one = NULL;
+    for (int k = 0; k < PEND; k++) {
+        if (pend[k].used && pend[k].kind == 1 && !memcmp(pend[k].key, q, 8)) pd = &pend[k];
+        if (!pend[k].used && !free_one) free_one = &pend[k];
+    }
+    if (!pd) {
+        if (!free_one) return;
+        pd = free_one;
+        memset(pd, 0, sizeof *pd);
+        pd->used = 1, pd->kind = 1, pd->at = now;
+        memcpy(pd->key, q, 8);
+    }
+    if (pd->done) return;
+    for (int k = 0; k < pd->ns; k++) if (!memcmp(pd->s[k].id, d, MASTER_ID_BYTES)) return; /* (once a machine) */
+    if (pd->ns >= SENDERS) return;
+    Sender *s = &pd->s[pd->ns++];
+    memset(s, 0, sizeof *s);
+    memcpy(s->id, d, MASTER_ID_BYTES);
+    memcpy(s->p0, b, (size_t)len);
+    s->p0n = len, s->complete = 1;
+    s->h = fnv64(b, len, 1469598103934665603ull);
+    RankedRules r;
+    ranked_unpack(&r, b + 14);
+    int agree = 0, need = r.machines / 2 + 1;
+    if (need < 2) need = 2;
+    for (int k = 0; k < pd->ns; k++) agree += pd->s[k].h == s->h && pd->s[k].p0n == len && !memcmp(pd->s[k].p0, b, (size_t)len);
+    if (agree < need) return;
+    pd->done = 1;
+    RankedVerdict v = ranked_judge(&r);
+    if (v.table != RANK_RECORDS) { fprintf(stderr, "ranked: a record agreed on but not counted (%s)\n", v.why ? v.why : "not a record"); return; }
+    const uint8_t *p = b + 14 + MASTER_RULES_BYTES;
+    Run run;
+    memset(&run, 0, sizeof run);
+    run.what = b[1], run.diff = p[0] > 2 ? 2 : p[0], run.level = p[1];
+    memcpy(run.arena, p + 2, 24);
+    run.round = p[26], run.won = p[27] ? 1 : 0, run.secs = u32(p + 28), run.players = p[32];
+    run.nid = (uint8_t)count;
+    memcpy(run.ids, b + BODY, (size_t)count * MASTER_ID_BYTES);
+    run.date = (int64_t)time(NULL);
+    if (run.players < 2 || run.players > 4) return;
+    run_add(&run);
+    dirty = 1;
+    fprintf(stderr, "ranked: a record counted (%s, %d players, level %d, round %d%s, %u s)\n", run.what ? "co-op" : "survival",
+            run.players, run.level, run.round, run.won ? " won" : "", run.secs);
+}
+
 /* ---- the database ---- */
 static void hexs(FILE *f, const uint8_t *b, int n) { for (int i = 0; i < n; i++) fprintf(f, "%02x", b[i]); }
 static int unhex(uint8_t *b, const char *s, int n)
@@ -396,6 +491,12 @@ static void save_db(void)
                 for (int a = 0; a < ATTACKS; a++) if (weap[v][t][c][a]) fprintf(f, "W %d %d %d %d %u\n", v, t, c, a, weap[v][t][c][a]);
             for (int a = 0; a < narenas; a++) if (arena_m[v][t][a]) fprintf(f, "M %d %d %d %u\n", v, t, a, arena_m[v][t][a]);
         }
+    for (int i = 0; i < nruns; i++) { /* RR what players diff level round won secs date nid ids... arena */
+        const Run *u = &runs[i];
+        fprintf(f, "RR %d %d %d %d %d %d %u %lld %d", u->what, u->players, u->diff, u->level, u->round, u->won, u->secs, (long long)u->date, u->nid);
+        for (int k = 0; k < 4; k++) { fputc(' ', f); if (k < u->nid) hexs(f, u->ids[k], MASTER_ID_BYTES); else fputc('-', f); }
+        fprintf(f, " %s\n", u->arena);
+    }
     char id[2 * MASTER_ID_BYTES + 1], other[2 * MASTER_ID_BYTES + 1];
     for (int i = 0; i < rp_n; i++) {
         const RPlayer *p = &rp[i];
@@ -481,6 +582,20 @@ void ranked_load(const char *db_path)
                        t < TABLES && c < CARS && unhex(id, a, MASTER_ID_BYTES)) {
                 int x = rget(id);
                 if (x >= 0) rp[x].car[t][c] = (CStats){n1, n2, n3, n4, big};
+            } else if (!strncmp(line, "RR ", 3) && nruns < RUNS_MAX) {
+                Run u;
+                memset(&u, 0, sizeof u);
+                unsigned w1, p1, d1, l1, r1, o1, s1, k1;
+                long long dt;
+                char i4[4][24], ar[32] = "";
+                int got = sscanf(line, "RR %u %u %u %u %u %u %u %lld %u %23s %23s %23s %23s %31[^\n]", &w1, &p1, &d1, &l1, &r1, &o1, &s1, &dt,
+                                 &k1, i4[0], i4[1], i4[2], i4[3], ar);
+                if (got < 13 || k1 > 4) continue;
+                u.what = (uint8_t)w1, u.players = (uint8_t)p1, u.diff = (uint8_t)d1, u.level = (uint8_t)l1, u.round = (uint8_t)r1;
+                u.won = (uint8_t)o1, u.secs = s1, u.date = dt, u.nid = (uint8_t)k1;
+                for (unsigned k = 0; k < k1; k++) unhex(u.ids[k], i4[k], MASTER_ID_BYTES);
+                snprintf(u.arena, sizeof u.arena, "%s", ar);
+                runs[nruns++] = u;
             } else if (!strncmp(line, "PV ", 3) && sscanf(line, "PV %16s %16s %u", a, b, &n1) == 3 && unhex(id, a, MASTER_ID_BYTES) &&
                        unhex(id2, b, MASTER_ID_BYTES)) {
                 int x = rget(id), y = rget(id2);
@@ -628,7 +743,44 @@ static void write_ranked(uint32_t now)
         fprintf(f, "]");
     }
     free(list);
-    fprintf(f, "\n },\n \"records\": {\"survival\": [], \"coop\": []}\n}\n");
+    fprintf(f, "\n },\n \"records\": {");
+    static const char *const diffs[3] = {"easy", "medium", "hard"};
+    for (int what = 0; what < 2; what++) { /* each table: its runs, best first */
+        fprintf(f, "%s\n  \"%s\": [", what ? "," : "", what ? "coop" : "survival");
+        int tf = 1;
+        for (int pl = 2; pl <= 4; pl++)
+            for (int d = 0; d < 3; d++)
+                for (int lv = what ? 1 : 0; lv <= (what ? 8 : 0); lv++) {
+                    int idx[RUNS_KEPT], n = 0;
+                    for (int i = 0; i < nruns && n < RUNS_KEPT; i++)
+                        if (runs[i].what == what && runs[i].players == pl && runs[i].diff == d && (!what || runs[i].level == lv)) idx[n++] = i;
+                    if (!n) continue;
+                    for (int x = 1; x < n; x++) /* (best first) */
+                        for (int y = x; y > 0 && run_better(&runs[idx[y]], &runs[idx[y - 1]]); y--) { int t = idx[y]; idx[y] = idx[y - 1]; idx[y - 1] = t; }
+                    fprintf(f, "%s\n   {\"players\": %d, \"difficulty\": \"%s\"", tf ? "" : ",", pl, diffs[d]);
+                    if (what) { fprintf(f, ", \"level\": %d, \"arena\": ", lv); json_str(f, runs[idx[0]].arena); }
+                    fprintf(f, ", \"runs\": [");
+                    for (int k = 0; k < n; k++) {
+                        const Run *u = &runs[idx[k]];
+                        fprintf(f, "%s{\"labels\": [", k ? ", " : "");
+                        for (int j = 0; j < u->nid; j++) {
+                            char label[64];
+                            int named;
+                            player_label(u->ids[j], label, sizeof label, &named);
+                            fprintf(f, "%s", j ? ", " : "");
+                            json_str(f, label);
+                        }
+                        fprintf(f, "]");
+                        if (!what) fprintf(f, ", \"round\": %d, \"won\": %s", u->round, u->won ? "true" : "false");
+                        if (what || u->won) fprintf(f, ", \"time_secs\": %u", u->secs);
+                        fprintf(f, ", \"date\": %lld}", (long long)u->date);
+                    }
+                    fprintf(f, "]}");
+                    tf = 0;
+                }
+        fprintf(f, "]");
+    }
+    fprintf(f, "\n }\n}\n");
     close_out(f, tmp, out);
 }
 static void write_players(void)

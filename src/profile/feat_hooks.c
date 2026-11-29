@@ -354,6 +354,7 @@ static MatchKill mkills[MATCH_KILLS_MAX];
 static int mkill_n;
 static uint64_t mstart; /* the gameplay clock at the match's start (its kills' seconds) */
 int match_kills(const MatchKill **out) { *out = mkills; return mkill_n; }
+int match_seconds(void) { uint64_t now = vp_gv(); return now > mstart ? (int)((now - mstart) / 60) : 0; }
 void match_begin(int human_lives)
 {
     mcount = 0;

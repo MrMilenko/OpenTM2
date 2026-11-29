@@ -17,7 +17,7 @@ REPO = Path(__file__).resolve().parents[2]
 EXE = REPO / 'build' / 'net-sim' / 'tm2_master.exe'
 WORK = REPO / 'build' / 'ranked-master-test'
 PORT = 47310
-CH, ID, REPORT = 0x53, 11, 16
+CH, ID, REPORT, RECORD = 0x53, 11, 16, 17
 fails = 0
 
 
@@ -127,6 +127,22 @@ try:
         send(sock, 4, REPORT, part)
         send(sock, 3, REPORT, part)
 
+    # 7. records: Survival (kind 2), 2 machines, the host's Ranked on. A won run (all 10 rounds, 1500 s) and a lost one
+    # (round 6); a run sent by one machine only (not counted); one with Ranked off (not counted). Co-op (kind 1): level 1
+    # in 300 s and in 250 s (the faster first)
+    def record(key, what, kind, ranked_on, diff, level, rnd, won, secs, who, arena='LOS ANGELES', machines=2):
+        b = key + bytes([1, what]) + b'v1.1.0'.ljust(12, b'\0') + rules(kind=kind, machines=machines, cpus=9, coop_ranked=ranked_on)
+        b += bytes([diff, level]) + arena.encode().ljust(24, b'\0') + bytes([rnd, won]) + struct.pack('<I', secs)
+        b += bytes([len(who), len(who)]) + b''.join(ids[i] for i in who)
+        return b
+    for key, rnd, won, secs, senders, on in ((b'SURV0001', 10, 1, 1500, (0, 1), 1), (b'SURV0002', 6, 0, 700, (0, 1), 1),
+                                             (b'SURV0003', 10, 1, 900, (0,), 1), (b'SURV0004', 10, 1, 800, (0, 1), 0)):
+        for i in senders:
+            send(sock, i, RECORD, record(key, 0, 2, on, 1, 0, rnd, won, secs, (0, 1)))
+    for key, secs in ((b'COOP0001', 300), (b'COOP0002', 250)):
+        for i in (2, 3):
+            send(sock, i, RECORD, record(key, 1, 1, 1, 2, 1, 0, 1, secs, (2, 3)))
+
     time.sleep(1.5)
     ranked = json.loads((WORK / 'tm2_ranked.json').read_text(encoding='utf-8'))
     players = json.loads((WORK / 'tm2_players.json').read_text(encoding='utf-8'))
@@ -151,6 +167,15 @@ try:
     check('Alpha rated above Charlie', a['rating'] > byname['Charlie']['tables']['main']['rating'])
     check("Charlie's nemesis: Alpha", byname['Charlie']['nemesis'] and byname['Charlie']['nemesis']['label'] == 'Alpha')
     check('the live counts', ranked['live']['players_online'] == 5)
+    surv, coop = ranked['records']['survival'], ranked['records']['coop']
+    check('Survival: 2 players, medium, two runs, the won one first with its time',
+          len(surv) == 1 and surv[0]['players'] == 2 and surv[0]['difficulty'] == 'medium' and len(surv[0]['runs']) == 2 and
+          surv[0]['runs'][0]['won'] and surv[0]['runs'][0]['time_secs'] == 1500 and surv[0]['runs'][1]['round'] == 6 and
+          'time_secs' not in surv[0]['runs'][1])
+    check('Co-op: level 1, hard, 2 players, 250 s first, Charlie named',
+          len(coop) == 1 and coop[0]['level'] == 1 and coop[0]['difficulty'] == 'hard' and
+          [r['time_secs'] for r in coop[0]['runs']] == [250, 300] and coop[0]['runs'][0]['labels'][0] == 'Charlie' and
+          coop[0]['runs'][0]['labels'][1].startswith('Player '))
     check('nothing on the leaderboard before 10 matches', ranked['leaderboards']['main'] == [])
     check('no ids in the files', not any(ids[i].hex() in (WORK / f).read_text() for i in range(5)
                                          for f in ('tm2_ranked.json', 'tm2_players.json')))
@@ -160,6 +185,8 @@ try:
     master = subprocess.Popen([str(EXE), str(PORT), str(WORK / 'tm2_master.db')], env=env, stderr=subprocess.PIPE, text=True)
     time.sleep(1.2)
     again = json.loads((WORK / 'tm2_players.json').read_text(encoding='utf-8'))
+    again_r = json.loads((WORK / 'tm2_ranked.json').read_text(encoding='utf-8'))
+    check('a restart keeps the records', again_r['records'] == ranked['records'])
     check('a restart keeps the players (same keys and ratings)',
           {p['player']: p['tables']['main']['rating'] for p in again['players']} ==
           {p['player']: p['tables']['main']['rating'] for p in players['players']})
