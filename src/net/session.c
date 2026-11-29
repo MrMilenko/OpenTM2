@@ -801,11 +801,6 @@ static void host_fill(Session *s, uint32_t now_ms)
     int w = rb_window(s->rb);
     if (off || w <= 0 || s->fill_ms < 0) return; /* (Laggy players: WAIT, the match waits for them, as before) */
     uint32_t mine = ses_local_slots(s);
-    /* the lead (Slick!'s report, 2026-11-29: a 50 ms player lagged behind a 200 ms one under PLAY ON): decided only as
-     * the host's own window ran out, the decided steps left the host just in time for the host, and every other machine
-     * waited its own way from the host on each of them (a test: a 10 ms machine stalled 106 times beside a 60 ms one).
-     * Decided this many steps sooner (the farthest other player's machine's one-way way in steps, and one), the others
-     * have them before they need them; the late player's own steps decided a little sooner too (theirs alone) */
     for (int i = 0; i < RB_MAX_SLOTS; i++) {
         int32_t a, b;
         rb_slot_get_interval(s->rb, i, &a, &b);
@@ -814,21 +809,7 @@ static void host_fill(Session *s, uint32_t now_ms)
             if (n != s->node && s->peer[n].present && ((s->peer[n].slots >> i) & 1)) owner = n;
         int32_t t = rb_known_through(s->rb, i);
         /* (a machine still coming in, its first steps not run yet: waited for, as before; not late) */
-        int lead_i = 0; /* (the others' ways, the late machine's own left out; never the whole window) */
-        if (owner >= 0) {
-            int lo = 0;
-            for (int n = 0; n < SES_MAX_NODES; n++) {
-                const Peer *p = &s->peer[n];
-                if (n == s->node || n == owner || !p->present || !p->slots || !p->rtt) continue;
-                int l = (int)((p->rtt / 2 + SES_STEP_MS - 1) / SES_STEP_MS) + 1;
-                if (l > lo) lo = l;
-            }
-            lead_i = lo > w - 1 ? w - 1 : lo;
-            static int no_lead = -1; /* tests: TM2PC_NET_NO_LEAD, as before it */
-            if (no_lead < 0) no_lead = getenv("TM2PC_NET_NO_LEAD") != NULL;
-            if (no_lead) lead_i = 0;
-        }
-        if (((mine >> i) & 1) || owner < 0 || !s->peer[owner].played || a == RB_NEVER || now < a || now >= b || now - t <= w - lead_i) {
+        if (((mine >> i) & 1) || owner < 0 || !s->peer[owner].played || a == RB_NEVER || now < a || now >= b || now - t <= w) {
             s->fill_since[i] = 0; /* (not held on it) */
             continue;
         }
@@ -838,7 +819,7 @@ static void host_fill(Session *s, uint32_t now_ms)
         }
         RbInput last;
         rb_input(s->rb, i, t, &last); /* (its last known input; neutral before its first) */
-        int32_t from = t + 1, to = now - w + lead_i; /* (the steps the host needs to go on, and the others' lead) */
+        int32_t from = t + 1, to = now - w; /* (the steps the host needs to go on) */
         while (from <= to) {
             int n = (int)(to - from + 1) > RUN_MAX ? RUN_MAX : (int)(to - from + 1), put = 0;
             uint8_t msg[8 + RUN_MAX * sizeof(RbInput)], *w8 = msg;
