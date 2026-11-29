@@ -439,8 +439,15 @@ static void match_destroyed(int own, int killer)
             if (mcars[i].lives > 0) mcars[i].lives--;
             if (!mcars[i].lives && !mcars[i].place) mcars[i].place = malive--; /* out of lives: a place */
         }
-        if (mslot[i] == killer && killer != own && !(vp_team_of_slot(killer) >= 0 && vp_team_of_slot(killer) == vp_team_of_slot(own)))
-            mcars[i].kills++; /* (a teammate's wreck is no kill, friendly fire or not) */
+        if (mslot[i] == killer && killer != own) {
+            int teammate = vp_team_of_slot(killer) >= 0 && vp_team_of_slot(killer) == vp_team_of_slot(own);
+            if (!teammate) mcars[i].kills++;
+            else if (vp_suicide_costs_kill()) { /* Deathmatch: a teammate's wreck costs its killer a kill, as one's own
+                                                 * does (KinggzZ's, 2026-11-29: it had cost nothing) */
+                mcars[i].kills--;
+                fprintf(stderr, "deathmatch: car %d killed teammate %d: %d kills\n", killer, own, mcars[i].kills);
+            }
+        }
     }
 }
 
