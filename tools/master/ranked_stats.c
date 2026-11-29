@@ -697,11 +697,23 @@ static void write_players(void)
     close_out(f, tmp, out);
 }
 
+static void write_live(uint32_t now) /* tm2_live.json: the live counts alone (the website's home page asks each minute) */
+{
+    FILE *f;
+    char out[1100], tmp[1110];
+    if (!open_out(&f, tmp, out, sizeof out, "tm2_live.json")) return;
+    int online, servers, in_servers;
+    accounts_live(now, &online, &servers, &in_servers);
+    fprintf(f, "{\"format\": 2, \"updated\": %lld, \"live\": {\"players_online\": %d, \"servers_open\": %d, \"players_in_servers\": %d}}\n",
+            (long long)time(NULL), online, servers, in_servers);
+    close_out(f, tmp, out);
+}
 void ranked_flush(uint32_t now)
 {
     if (dirty) save_db();
     write_ranked(now);
     write_players();
+    write_live(now);
     dirty = 0;
     written_once = 1;
     saved_at = now;
