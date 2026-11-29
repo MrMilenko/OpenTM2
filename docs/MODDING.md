@@ -123,12 +123,18 @@ character's target panel name: its first 15). Keep the start of a long name mean
 
 **Telling mods apart, with no list of every mod:** no central registry is needed.
 
-- `uid` is 128 random bits the mod tool writes when a mod is created (copying `_TEMPLATE` by hand leaves it empty,
-  and the game asks to make one). Two mods made anywhere never share one by chance.
+- `uid` is 128 random bits that `OpenTM2.exe --new-mod <kind> <id>` writes when a mod is created (copying `_TEMPLATE`
+  by hand leaves it empty, and the game will not turn the mod on until it has one). Two mods made anywhere never share
+  one by chance.
 - `version` is the author's; the game does not trust it alone. **What a mod is** = its `uid` plus a **hash of its
   files** (computed by the game). Online, a server lists uid + hash; joining players need exactly those.
 - Two mods with the same `id` but different `uid`s are different mods; the menus show the author next to the name.
-  The same `uid` with different files is two versions of one mod: the game keeps the one turned on and says which.
+- Two folders with the same `uid` are one mod to the game, so only the first can be turned on; Options > Mods says
+  why for the other. With the same `id` too, it is two copies ("keep one"). With a different `id`, it is usually a
+  copied folder made into a new mod: a new mod needs its own `uid`, so make it with `--new-mod` and copy the files in
+  (all but `mod.ini`).
+- **A new version of a mod** keeps its `id` and `uid` and changes its files (and `version`, if you like). Players
+  replace the old folder with it and keep their on/off choice and progress.
 - Profiles, stats and tournament progress keep mods by `uid`, so a renamed or updated mod keeps its progress.
 - A public mod list or website can come later (for finding mods); the game never depends on it.
 
@@ -143,8 +149,8 @@ character's target panel name: its first 15). Keep the start of a long name mean
   - skins: a choice on the car's page in car select (the original look or the skins that are on);
   - arenas: every arena list (Challenge Match, Survival, Custom Tournament), Random;
   - tournament packs: Local Play's Tournament menu (section 7).
-- Two skins for the same car are fine (both choosable). Two mods with the same `id`: the newer version is used and the
-  page says so.
+- Two skins for the same car are fine (both choosable). Two folders of the same mod (the same `uid`): the first is
+  used and the other is grayed with the reason (section 2).
 - The choice is kept in `tm2pc.ini` (`[mods]`), for every profile on the PC.
 
 ## 4. Characters

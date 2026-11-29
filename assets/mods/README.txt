@@ -39,6 +39,10 @@ two modders never make the same one. OpenTM2.exe --new-mod <kind> <id> makes the
 use any tool that prints 32 random hex digits, for example in PowerShell: [guid]::NewGuid().ToString("N")). Make it
 once and keep it for every version of the mod. Progress and stats are kept by uid, so a renamed mod keeps them.
 
+Making a new mod from a copy of another? Don't copy its mod.ini: two folders with the same uid are one mod to the
+game, and only the first can be turned on. Make the new one with --new-mod and copy the other files in. Changing
+the version is not enough: that only tells players which version of the same mod they have.
+
 Text after ';' on a line is a comment.
 
 
