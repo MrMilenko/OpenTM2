@@ -911,6 +911,31 @@ static void write_live(uint32_t now) /* tm2_live.json: the live counts alone (th
             (long long)time(NULL), online, servers, in_servers);
     close_out(f, tmp, out);
 }
+/* the full reports (tm2_reports.log) kept a year (the plan's: the totals stay; the droplet's disk, 2026-11-28): the older
+ * lines dropped, at the start and once a day (written to a .new file, then put in place) */
+enum { REPORTS_KEEP_S = 365 * 24 * 3600 };
+static void prune_reports(void)
+{
+    char path[1100], tmp[1110], line[8192];
+    snprintf(path, sizeof path, "%stm2_reports.log", path_dir);
+    snprintf(tmp, sizeof tmp, "%s.new", path);
+    FILE *in = fopen(path, "r");
+    if (!in) return;
+    FILE *out = fopen(tmp, "w");
+    if (!out) { fclose(in); return; }
+    long long cut = (long long)time(NULL) - REPORTS_KEEP_S;
+    int kept = 0, dropped = 0;
+    while (fgets(line, sizeof line, in)) {
+        long long t = atoll(line);
+        if (t && t < cut) { dropped++; continue; }
+        fputs(line, out), kept++;
+    }
+    fclose(in);
+    if (fclose(out) || !dropped) { remove(tmp); return; }
+    remove(path);
+    if (rename(tmp, path)) { fprintf(stderr, "ranked: cannot write %s\n", path); return; }
+    fprintf(stderr, "ranked: the reports' log: %d over a year old dropped, %d kept\n", dropped, kept);
+}
 void ranked_flush(uint32_t now)
 {
     if (dirty) save_db();
@@ -926,6 +951,9 @@ void ranked_tick(uint32_t now)
     static uint32_t every;
     if (!every) every = getenv("TM2_MASTER_SAVE_MS") ? (uint32_t)atoi(getenv("TM2_MASTER_SAVE_MS")) : SAVE_MS; /* (tests: sooner) */
     for (int i = 0; i < PEND; i++) if (pend[i].used && now - pend[i].at > PEND_MS) pend[i].used = 0;
+    static uint32_t pruned_at;
+    static int pruned;
+    if (!pruned || now - pruned_at >= 24u * 3600u * 1000u) { pruned = 1, pruned_at = now; prune_reports(); }
     if (!written_once || now - saved_at >= every) ranked_flush(now); /* (the live counts change without a match: the
                                                                       * website's files each time, the database when changed) */
 }
