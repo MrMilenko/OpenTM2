@@ -53,7 +53,22 @@ static inline int lobby_machine_watches(const LobbyMachine *m)
     unsigned all = m->count ? (1u << m->count) - 1u : 0u;
     return m->count && (m->spectate & all) == all;
 }
+/* machine n of a lobby whose host is node host: watching (in no match's start). Never the host's: it is the match the
+ * others follow, so a spectating host's players are parked out each round as a split screen's spectators (a car each,
+ * no team, not on the scoreboard; the user's 2026-11-27) */
+static inline int lobby_node_watches(const LobbyMachine *m, int n, int host) { return n != host && lobby_machine_watches(m); }
 static inline int lobby_player_spectates(const LobbyMachine *m, int i) { return i >= 0 && i < 8 && ((m->spectate >> i) & 1); }
+/* a match's machines in the start's order (their humans numbered in it): every present machine that plays, by node, and
+ * a host whose players all spectate last. Human 1 is then a player's, not a parked spectator's (the game's own won test
+ * reads human 1's record; the user's host spectating, 2026-11-28). Returns how many */
+static inline int lobby_start_order(const LobbyMachine m[], int host, int order[])
+{
+    int n = 0, host_last = host >= 0 && host < 16 && m[host].present && lobby_machine_watches(&m[host]);
+    for (int k = 0; k < 16; k++)
+        if (m[k].present && m[k].count && !lobby_node_watches(&m[k], k, host) && !(host_last && k == host)) order[n++] = k;
+    if (host_last && m[host].count) order[n++] = host;
+    return n;
+}
 
 /* this PC's continent (lobby_region: its Windows region's country, as a continent; "" not known) and platform */
 const char *lobby_region(void);

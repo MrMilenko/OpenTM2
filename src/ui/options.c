@@ -3913,9 +3913,9 @@ static void net_player_rows(void)
                                                        * back to the lobby, the "?" there; the user's 2026-11-01) */
         rows[row_count - 1].act = ACT_LOBBY_RANDOM;
         rows[row_count - 1].arg = p;
-        /* (each of this PC's players their own, a split screen's too; the host's first player plays: after the car's
-         * rows, the page's first row the car select as before) */
-        if (netplay_lobby() && c->local >= 1 && c->local <= 4 && !(lobby_is_host(netplay_lobby()) && c->local == 1))
+        /* (each of this PC's players their own, a split screen's too, the host's too: parked out each round, the match
+         * still theirs to run; after the car's rows, the page's first row the car select as before) */
+        if (netplay_lobby() && c->local >= 1 && c->local <= 4)
             add_choice("Spectate", "On: watch every match instead of playing (no car, no team, not on the scoreboard). "
                        "Off: play from the next match.", get_net_spectate, set_net_spectate, c->local - 1, onoff_values, 2);
         if (c->local >= 1 && c->local <= 2) { /* (the user's 2026-11-01: your controls from the lobby) */
@@ -4008,10 +4008,10 @@ static int net_host_start(void)
     const LobbyView *v = lobby_view(l);
     int8_t cars[SES_MAX_NODES];
     memset(cars, -1, sizeof cars);
-    int humans = 0, players = 0;
-    for (int n = 0; n < SES_MAX_NODES; n++) /* (in the start's order: a spectators' machine none, as lobby_start; a split
-                                             * screen's spectator a car all the same, parked out each round) */
-        for (int i = 0; v->m[n].present && !lobby_machine_watches(&v->m[n]) && i < v->m[n].count; i++, humans++) {
+    int humans = 0, players = 0, order[SES_MAX_NODES], no = lobby_start_order(v->m, lobby_host_node(l), order);
+    for (int k = 0; k < no; k++) /* (in the start's order: a spectators' machine none, as lobby_start; a split screen's
+                                  * spectator a car all the same, parked out each round; a spectating host's last) */
+        for (int n = order[k], i = 0; i < v->m[n].count; i++, humans++) {
             if (humans < SES_MAX_NODES) cars[humans] = n == lobby_node(l) ? (int8_t)net_car[i] : v->m[n].p[i].car;
             players += !lobby_player_spectates(&v->m[n], i);
         }
@@ -4040,8 +4040,8 @@ static int net_host_start(void)
         char names[SES_MAX_NODES][32];
         unsigned char ids[SES_MAX_NODES][8];
         int map[PROFILE_SAVE_PLAYERS], h = 0;
-        for (int n = 0; n < SES_MAX_NODES; n++)
-            for (int i = 0; v->m[n].present && !lobby_machine_watches(&v->m[n]) && i < v->m[n].count && h < SES_MAX_NODES; i++, h++) {
+        for (int k = 0; k < no; k++)
+            for (int n = order[k], i = 0; i < v->m[n].count && h < SES_MAX_NODES; i++, h++) {
                 snprintf(names[h], sizeof names[h], "%s", v->m[n].p[i].name);
                 memcpy(ids[h], v->m[n].p[i].online_id, 8);
             }
@@ -10052,6 +10052,7 @@ int ui_menu_music_keeps(int code, int start) /* fixes.c: the game's soundPlay (s
     return menu_music;
 }
 static int menu_music_custom; /* the menus' loop is Custom Music's "Menu loop" song (the CD music's player), not sound 27 */
+static void set_serial_volume(int32_t v);
 static void menu_loop_start(void)
 {
     if (menu_music) return; /* (one copy: already on) */
@@ -10061,6 +10062,9 @@ static void menu_loop_start(void)
     if (own >= 0 && cd_audio_play_slot(own)) { /* (its own song, looping; else the game's loop) */
         cd_audio_hold(0); /* (the title's song held in the menus: this one plays) */
         menu_music = menu_music_custom = 1;
+        /* at the music's volume: it plays on the CD's (SPU CD volume), which the title, as the game's, sets to 0 as the
+         * menus open (their own loop is on the voices): any Menu loop but Default was silent (-Darkside-'s) */
+        set_serial_volume((int32_t)guest_call(GA(0x800D362Cu), 0, 0, 0, 0));
         fprintf(stderr, "menu music: Custom Music's menu loop\n");
         return;
     }
@@ -10091,6 +10095,10 @@ static void menu_loop_start(void)
 void ui_menu_music_vblank(void)
 {
     static int quiet;
+    if (menu_music && menu_music_custom) { /* (Custom Music's: the CD volume kept at the music's, whatever a menu sets) */
+        int32_t want = clamp_volume((int32_t)guest_call(GA(0x800D362Cu), 0, 0, 0, 0));
+        if ((int32_t)mem_r32(&M.cpu, VOL_SERIAL) != want) set_serial_volume(want);
+    }
     if (!menu_music || menu_music_own || menu_music_custom || !menu_music_samples) { quiet = 0; return; }
     for (int v = 0; v < 48; v++) {
         uint16_t sm = (uint16_t)rc_io_read(&M.cpu, music_voice_reg(v) + 6, 2);
@@ -12442,7 +12450,7 @@ void ui_TitleScreen(CPU *c)
                                                        * voices and cut it) */
         game_boom();
     }
-    set_serial_volume(0);
+    if (!menu_music_custom) set_serial_volume(0); /* (Custom Music's Menu loop: on the CD's, at the music's volume) */
     if (chosen == 1) { /* Network Play */
         net_play(c, 0);
         return;
@@ -13363,6 +13371,14 @@ static void carsel_live_begin(int split, int n)
             cs2[p].car = lobby_car[p];
         cs2[p].prev = 0xFFFF;
     }
+    if (getenv("TM2PC_TEST_CARSEL_CARS")) { /* tests: each player's starting car, "14,14" (both on Dark Tooth) */
+        const char *q = getenv("TM2PC_TEST_CARSEL_CARS");
+        for (int p = 0; p < cl.n && *q; p++) {
+            cs2[p].car = atoi(q);
+            q += strcspn(q, ",");
+            if (*q) q++;
+        }
+    }
     cl.p2_tick = 600 - 24;
     if (getenv("TM2PC_TRAILER")) p34_ticks[0] = p34_ticks[2] = p34_ticks[3] = 600 - 24; /* (trailer footage: TM2PC_CARSEL_P3_SCRIPT / P4 from
                                                                          * their start, as player 2's; the tests' baselines as they were) */
@@ -14238,9 +14254,31 @@ static void team_walk(CPU *c, uint32_t node, uint16_t from, uint16_t to, int dep
     }
     for (int i = 0; i < n && i < 64; i++) team_walk(c, mem_r32(c, kids + 4u * (uint32_t)i), from, to, depth + 1);
 }
+/* Dark Tooth on the carousel (decomp request 71, CAR_PROFILES.md 5-7): each player's view draws the truck its own load
+ * slot holds (vplus/mod_cars.c loads player p's into slot p: his look, his team color), the carousel's one child for him
+ * pointed at it for that player's draw and put back after */
+static uint32_t dt_child_at, dt_child_was;
+static void dt_child_begin(CPU *c, uint32_t select, int car, int p)
+{
+    static uint32_t loads = 1;
+    if (loads == 1) loads = port_sym("portCarSelLoads");
+    dt_child_at = 0;
+    if (!loads || car != 14 || p < 0 || p > 3 || !select || mem_r8(c, select) != 9 || mem_r8(c, select + 6) <= 14) return;
+    uint32_t slot = loads + 0x203C0u * (uint32_t)p, model = mem_r32(c, slot + 0x3B8);
+    if ((int32_t)mem_r32(c, slot) != 14 || !model) return; /* (this player's slot: not him; the child as it is) */
+    dt_child_at = select + 0x10 + 4u * 14;
+    dt_child_was = mem_r32(c, dt_child_at);
+    mem_w32(c, dt_child_at, model);
+}
+static void dt_child_end(CPU *c)
+{
+    if (dt_child_at) mem_w32(c, dt_child_at, dt_child_was);
+    dt_child_at = 0;
+}
 static void team_paint_begin(CPU *c, uint32_t select, int car, int p)
 {
     team_npatched = 0;
+    dt_child_begin(c, select, car, p);
     if (!carsel_teams() || car < 0 || car > 13 || !select || mem_r8(c, select) != 9) return;
     int team = battle_match()->player_team[p & 1] % 4;
     if (team_row[p & 1].car != car || team_row[p & 1].team != team) { /* the row: this car in this team's colors */
@@ -14261,6 +14299,7 @@ static void team_paint_end(CPU *c)
 {
     for (int i = 0; i < team_npatched; i++) mem_w16(c, team_patched[i], team_patched_from); /* the car's own row again */
     team_npatched = 0;
+    dt_child_end(c);
 }
 static void team_cycle(int p) /* Triangle: the player's next team */
 {

@@ -500,16 +500,14 @@ void mod_cars_carsel_frame(void)
         int team = number == DARK_TOOTH ? vp_carsel_team(k) : -1; /* (teams: his truck in this player's team color) */
         if (number < DARK_TOOTH || (number > DARK_TOOTH && !mod_car_on(number)) || number >= (int)mem_r32(&M.cpu, sel + 4)) continue;
         uint32_t slot = loads + CARSEL_SLOT * (uint32_t)k;
+        /* a mod car: one copy on the carousel for every player on it; Dark Tooth: each player's own slot (his look and
+         * team color: ui/options.c points the carousel's child at it for that player's draw) */
         int shown = 0;
-        int other = 0; /* (Dark Tooth on the carousel in his other look: one child, the first player's look kept) */
         for (int j = 0; j < CARSEL_LOADS; j++)
             if ((int)mem_r32(&M.cpu, loads + CARSEL_SLOT * (uint32_t)j) == number) {
-                if (number != DARK_TOOTH || (slot_dt2[j] == dt2 && slot_team[j] == team)) shown = 1;
-                else if (j != k) other = 1;
+                if (number != DARK_TOOTH || (j == k && slot_dt2[j] == dt2 && slot_team[j] == team)) shown = 1;
             }
-        if (shown || other || failed[k] == number + (dt2 << 8) + ((team + 1) << 12)) continue; /* (on the carousel already: another
-                                                                                                * player's slot too; his team color:
-                                                                                                * the first player's) */
+        if (shown || failed[k] == number + (dt2 << 8) + ((team + 1) << 12)) continue; /* (on the carousel already) */
         uint32_t dmd = slot + CARSEL_DMD, dmd_n, tms = MOD_FILES, tms_n;
         int big = 0; /* (the DMD in slot k's own buffer: portCarSelLoadInPlace) */
         if (number == DARK_TOOTH) {

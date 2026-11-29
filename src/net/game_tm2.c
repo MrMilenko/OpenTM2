@@ -1535,7 +1535,7 @@ static void rejoin_check(void) /* (host, a match on) a machine in the lobby, not
         /* a machine watching a Versus Tournament: its players in during the stage it watches, playing from the next one
          * in their own cars (new records, after the others, every machine loading them; the user's 2026-11-11); one
          * machine at a time */
-        if (lobby_machine_watches(&v->m[k])) continue; /* (a spectators' machine: watching from the start, never brought in) */
+        if (lobby_node_watches(&v->m[k], k, lobby_host_node(lob))) continue; /* (a spectators' machine: watching from the start, never brought in) */
         if (f == 0xFF && ng.watch_id[k] == v->m[k].id && !ng.offered && ui_net_join_next_stage() && ng.battle_steps >= 8 &&
             ses_present(ng.ses, k) && /* (in, watching, first: its view on the cars meanwhile) */
             ng.humans + v->m[k].count <= NG_PLAYERS) {

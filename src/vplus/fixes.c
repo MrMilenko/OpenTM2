@@ -7029,8 +7029,11 @@ static int duo_player_out(int i)
     fprintf(stderr, "lives: player %d is out\n", i + 1);
     int humans = (int)mem_r32(&M.cpu, GA(0x80181014u)), others = 0;
     for (int o = 0; o < humans && o < CARS_HUMANS_MAX; o++) others |= o != i && !coop_out[o];
-    if (others) watch_at[i] = vp_gv() + death_delay; /* another player still in: their wreck, then their view follows the
-                                                       * drivers in (X next, O back) */
+    (void)others;
+    /* their wreck, then their view follows the drivers in (X next, O back): the last player out too (KinggzZ's: both
+     * players out and the computer cars playing on, only the first one out watched; the other view stayed on its wreck
+     * and HUD). A match that ends now clears it (the round's start) */
+    watch_at[i] = vp_gv() + death_delay;
     return 1;
 }
 /* online (net/game_tm2.c): human h's machine left the match; at the same step on every machine, its car out for good:
@@ -7474,19 +7477,27 @@ static void showdown_frame(void)
         else if (m->time_limit > 0 && vp_gv() - dm_start + 3600 >= 3600ull * (uint64_t)m->time_limit) why = "the last minute";
     } else {
         int humans = (int)mem_r32(&M.cpu, GA(0x80181014u)), n = (int)mem_r32(&M.cpu, GA(0x8018101Cu)), human_in = 0, ai_in = 0;
-        if (n < 1) return; /* two players alone: a duel from the start */
+        if (n < 1 && humans <= 2) return; /* two players alone: a duel from the start (3 or more players and no computer
+                                           * cars, online or split screen: the last two, as with them) */
+        int team_a = -1, two_teams = 0; /* the cars still in: on two teams (the game's state, the same on every machine
+                                         * online: not this machine's player's team) */
         for (int i = 0; i < humans && i < CARS_HUMANS_MAX; i++)
-            human_in += !coop_out[i] && (!mem_r8(&M.cpu, HUMAN_REC(i) + 0x9C) || life[i].at);
-        for (int k = 0; k < n && k < cars_ai_max(); k++) ai_in += ai_alive(k) || ai_life_pending(k);
+            if (!coop_out[i] && (!mem_r8(&M.cpu, HUMAN_REC(i) + 0x9C) || life[i].at)) {
+                human_in++;
+                int t = team_of_human(i);
+                if (team_a < 0) team_a = t; else two_teams |= t != team_a;
+            }
+        for (int k = 0; k < n && k < cars_ai_max(); k++)
+            if (ai_alive(k) || ai_life_pending(k)) {
+                ai_in++;
+                int t = team_of_ai(k);
+                if (team_a < 0) team_a = t; else two_teams |= t != team_a;
+            }
         if (!human_in) return;
         if (ui_survival()) {
             if (surv_round >= SURVIVAL_ROUNDS && surv_state == 2 && ai_in == 1) why = "the last car of the last round";
         } else if (human_in + ai_in == 2 || (mode == 2 && ai_in == 1)) {
-            if (teams_on()) { /* the two left must be enemies */
-                int enemy = 0;
-                for (int k = 0; k < n && k < cars_ai_max(); k++) enemy += (ai_alive(k) || ai_life_pending(k)) && team_of_ai(k) != my_team();
-                if (!enemy && human_in < 2) return;
-            }
+            if (teams_on() && human_in + ai_in == 2 && !two_teams) return; /* the two left must be enemies */
             why = ai_in == 1 ? "the last enemy" : "the last two cars";
         }
     }
