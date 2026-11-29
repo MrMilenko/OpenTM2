@@ -1201,6 +1201,16 @@ static Row *add_choice(const char *label, const char *desc, int (*get)(int), voi
     return r;
 }
 
+/* Online Services: the profile's name on the website's stats (v1.1.0; profile/profile.c), off until the player says */
+void netplay_masters_changed(void); /* net/game_tm2.c */
+static void ui_stats_ask(void); /* (below, with QUIT OPENTM2?: the website stats' question, once) */
+static int get_stats_name(int arg) { (void)arg; return profile_stats_name() == 1; }
+static void set_stats_name(int arg, int v)
+{
+    (void)arg;
+    profile_set_stats_name(v);
+    netplay_masters_changed(); /* (the masters told now: the ID packet's flag) */
+}
 /* Online Services: the mods' download limit ([network] mod_download_limit, MB; 0 none) */
 enum { MOD_LIMITS = 8 };
 static const int mod_limit_mb[MOD_LIMITS] = {10, 25, 50, 100, 250, 500, 1000, 0};
@@ -4790,6 +4800,14 @@ static void build(PageId page)
         rows[row_count - 1].arg = 1;
         break;
     case PAGE_NET_MODE:
+        { /* (the internet's first page, a profile not asked yet: the website stats' question, once a run at most) */
+            static int asked;
+            if (!net_lan && !asked && profile_signed_in() && profile_stats_name() < 0 &&
+                !(getenv("TM2PC_NO_STATS_ASK") && *getenv("TM2PC_NO_STATS_ASK"))) { /* (tests skip it: compare_builds) */
+                asked = 1;
+                ui_stats_ask();
+            }
+        }
         add_page("Join Server", PAGE_NET_BROWSER, net_lan ? "The servers on this network." : "Find a server to play on.");
         add_page("Host Server", PAGE_NET_HOST, "Make a server: its game, its rules, then wait for players.");
         add_page("Join by address", PAGE_ACTION, "Type a server's address (its IP, and :port if not the usual 27520).");
@@ -4815,6 +4833,12 @@ static void build(PageId page)
             add_page("Copy it", PAGE_ACTION, "To the clipboard: paste it to a friend.");
             rows[row_count - 1].act = ACT_ONLINE_COPY_ID;
         } else add_locked("Player ID", "Sign in with a profile: the ID is your profile's.", "-");
+        if (profile_signed_in()) {
+            add(ROW_HEADER, "Website stats", NULL);
+            add_choice("Show my username", "On: your profile's name shows on the OpenTM2 Stats website and its leaderboards. "
+                       "Off: an alias instead, such as PLAYER 7F3A. Your numbers count either way. Players you meet may still "
+                       "guess an alias.", get_stats_name, set_stats_name, 0, onoff_values, 2);
+        }
         add(ROW_HEADER, "Server discovery", NULL);
         int custom = settings_masters[0] != 0;
         char a[8][48];
@@ -17341,6 +17365,7 @@ static void battle_overlay_off(void)
 extern int input_keys_off, input_pads_off; /* runtime/input.c */
 uint16_t input_pad_buttons_raw(void);
 static int qp_open, qp_sel, qp_drawn;
+static int qp_kind; /* 0 QUIT OPENTM2?; 1 the website stats' question (v1.1.0: the profile's name or an alias, asked once) */
 static bool qp_prev[SDL_SCANCODE_COUNT];
 static uint16_t qp_pad_prev; /* (the controllers too: D-pad / stick, Cross picks, Circle no; Tegu's, no keyboard) */
 void ui_quit_ask(void)
@@ -17351,11 +17376,25 @@ void ui_quit_ask(void)
     const bool *k = SDL_GetKeyboardState(NULL);
     if (k) memcpy(qp_prev, k, sizeof qp_prev); /* (the Escape that opened it, still held, is not an answer) */
     qp_pad_prev = input_pad_buttons_raw(); /* (the button that opened it, still held, is not an answer) */
-    qp_open = 1, qp_sel = 1, qp_drawn = 0;
+    qp_open = 1, qp_sel = 1, qp_drawn = 0, qp_kind = 0;
     input_keys_off = 1;
     input_pads_off = 1;
     menu_sound(1);
     fprintf(stderr, "escape: asking to quit\n");
+}
+/* The first time a signed-in profile goes online (the internet pages): its name on the website's stats, or an alias
+ * (the user's 2026-11-28: off unless the player says; Options > Online Services changes it later). The same box */
+static void ui_stats_ask(void)
+{
+    if (qp_open) return;
+    load_art();
+    const bool *k = SDL_GetKeyboardState(NULL);
+    if (k) memcpy(qp_prev, k, sizeof qp_prev);
+    qp_pad_prev = input_pad_buttons_raw();
+    qp_open = 1, qp_sel = 1, qp_drawn = 0, qp_kind = 1;
+    input_keys_off = 1;
+    input_pads_off = 1;
+    fprintf(stderr, "stats: asking about the name on the website\n");
 }
 static void qp_close(void)
 {
@@ -17381,6 +17420,19 @@ int ui_quit_frame(void) /* 1: quit now */
     if (pad_hit & B_CROSS) pick = 1;
     if (pad_hit & B_CIRCLE) no = 1;
     if (move) { qp_sel = !qp_sel; qp_drawn = 0; menu_sound(0); }
+    if (qp_kind == 1 && qp_drawn && getenv("TM2PC_TEST_STATS_ANSWER")) { /* tests: the answer, once the box was drawn */
+        yes = !strcmp(getenv("TM2PC_TEST_STATS_ANSWER"), "yes");
+        no = !yes;
+    }
+    if (qp_kind == 1 && (yes || no || pick)) { /* (the stats' question: YES the name, NO an alias; either way answered) */
+        int on = yes || (pick && qp_sel == 0);
+        menu_sound(0);
+        qp_close();
+        profile_set_stats_name(on);
+        netplay_masters_changed();
+        fprintf(stderr, "stats: the name on the website: %s\n", on ? "yes" : "no (an alias)");
+        return 0;
+    }
     if (yes || (pick && qp_sel == 0)) {
         fprintf(stderr, "escape: quit\n");
         return 1;
@@ -17399,16 +17451,26 @@ int ui_quit_frame(void) /* 1: quit now */
     View v = view_fit(&qb);
     static const uint8_t panel[3] = {10, 10, 14}, line[3] = {188, 188, 196};
     /* a small box: the question, then YES and NO side by side (Left / Right), a thin frame all around */
-    float bw = 176, bh = 74, bx = 320 - bw / 2, by = 240 - bh / 2;
+    float bw = qp_kind ? 330 : 176, bh = qp_kind ? 112 : 74, bx = 320 - bw / 2, by = 240 - bh / 2;
     int th = S(&v, 1) > 1 ? S(&v, 1) : 1;
     draw_fill(&qb, X(&v, bx), Y(&v, by), S(&v, bw), S(&v, bh), line, 255);
     draw_fill(&qb, X(&v, bx) + th, Y(&v, by) + th, S(&v, bw) - 2 * th, S(&v, bh) - 2 * th, panel, 255);
     lettering();
     int ts = S(&v, 15), ls = S(&v, 13);
-    const char *title = "QUIT OPENTM2?";
+    /* (the stats' question, the user's words, on two lines; what NO means small under it) */
+    const char *title = qp_kind ? "SHOW YOUR USERNAME ON THE" : "QUIT OPENTM2?";
     text_draw(&qb, title, X(&v, 320) - text_width(title, ts) / 2, text_top_for_center(Y(&v, by + 24), ts), ts, TITLE);
+    if (qp_kind) {
+        const char *t2 = "OPENTM2 STATS WEBSITE?";
+        text_draw(&qb, t2, X(&v, 320) - text_width(t2, ts) / 2, text_top_for_center(Y(&v, by + 42), ts), ts, TITLE);
+        plain_text();
+        int ss = S(&v, 9);
+        const char *sub = "NO: AN ALIAS INSTEAD. CHANGE IT IN ONLINE SERVICES.";
+        text_draw(&qb, sub, X(&v, 320) - text_width(sub, ss) / 2, text_top_for_center(Y(&v, by + 62), ss), ss, PALE);
+        lettering();
+    }
     static const char *const yn[2] = {"YES", "NO"};
-    int half = text_width("YES", ls) / 2 + S(&v, 9), cy = Y(&v, by + 52); /* (the bar about the word, the same for both) */
+    int half = text_width("YES", ls) / 2 + S(&v, 9), cy = Y(&v, by + (qp_kind ? 90 : 52)); /* (the bar about the word, the same for both) */
     for (int i = 0; i < 2; i++) {
         int cx = X(&v, i ? 320 + 36 : 320 - 36);
         if (qp_sel == i) draw_bar(&v, cx - half, cx + half, cy, ls);

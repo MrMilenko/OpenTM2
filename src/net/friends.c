@@ -59,6 +59,8 @@ int friends_id_packet(uint8_t *out, int where, const char *host_addr, uint16_t h
     memcpy(w, F.name, MASTER_NAME_BYTES); w += MASTER_NAME_BYTES;
     *w++ = (uint8_t)where;
     if (where == 2) w = master_put_addr(w, host_addr ? host_addr : "", host_port);
+    int profile_stats_name(void); /* profile/profile.c */
+    *w++ = (uint8_t)(profile_stats_name() == 1); /* (v1.1.0's flags: bit 0, the name on the website's stats) */
     return (int)(w - out);
 }
 

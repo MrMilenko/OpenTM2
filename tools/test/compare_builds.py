@@ -345,7 +345,7 @@ def run(exe, name, tag, seconds, shot, env, extra):
     dev_ini(extra.get('ini', ()), extra.get('music', ()))
     profiles(extra)
     e = dict(os.environ, SDL_AUDIO_DRIVER='dummy', SDL_WINDOW_ACTIVATE_WHEN_SHOWN='0', SDL_WINDOW_ACTIVATE_WHEN_RAISED='0', TM2PC_SEED='7', TM2PC_STATE_LOG=str(d / 'state.txt'),
-             TM2PC_NO_PRECISE_C='1')  # (the hybrid's own subpixel sprites: off, as the plain build)
+             TM2PC_NO_PRECISE_C='1', TM2PC_NO_STATS_ASK='1')  # (the hybrid's own subpixel sprites: off, as the plain build)
     e.update(env)  # (a scenario may set its own seed: another random arena)
     if e.get('TM2PC_UI_SCRIPT', '').startswith('-,-,-,x,-,x,'):  # (Local Play, one player: the sign-in without player 2)
         e['TM2PC_SIGNIN_ONE'] = '1'

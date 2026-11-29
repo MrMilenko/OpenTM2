@@ -71,6 +71,10 @@ int profile_set_picture_of(const char *who, int pic);
 int profile_delete(const char *name);
 int profile_signed_in(void);
 int profile_online_identity(uint8_t id[8], uint8_t secret[16]); /* the profile online (net/friends.h): made the first time; 0: a guest */
+/* v1.1.0's online stats: the profile's name shown on the website (1), an alias (0), not asked yet (-1). Off unless the
+ * player says so (Options > Online Services, or the question the first time online) */
+int profile_stats_name(void);
+void profile_set_stats_name(int on);
 
 /* Portraits: three of each driver, picture = driver * 3 + n: the two
  * car-select portraits (ui/portraits.bmp) and the art of the driver's info
