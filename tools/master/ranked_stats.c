@@ -18,7 +18,7 @@
 #include <time.h>
 
 enum { VERS = 32, TABLES = 4, CARS = 16, ATTACKS = 14, ARENAS = 64, PEND = 64, SENDERS = 16, KILLS = 512, HIST = 50,
-       P0_MAX = 1200, MIN_RANKED = 5, BOARD = 100, SAVE_MS = 30000, PEND_MS = 600000 };
+       P0_MAX = 1200, MIN_RANKED = 10, BOARD = 100, SAVE_MS = 30000, PEND_MS = 600000 };
 /* part 0's layout from its version on (the bytes the machines must agree on, with the kills) */
 enum { O_VER = 0, O_RULES = 12, O_LEVEL = 60, O_ARENA = 61, O_FP = 62, O_NAME = 70, O_SECS = 94, O_TEAM = 96, O_NK = 97,
        O_COUNT = 99, O_PLAYERS = 100 };
