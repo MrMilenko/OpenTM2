@@ -350,9 +350,15 @@ void feat_Damage(CPU *c) /* sub_800E5628(victim id, amount, dir, type, attacker 
 /* ---- the match's tally ---- */
 static MatchCar mcars[MATCH_MAX];
 static int mslot[MATCH_MAX], mhome[MATCH_MAX], mcount, malive; /* each car's slot now, and at the bind */
+static MatchKill mkills[MATCH_KILLS_MAX];
+static int mkill_n;
+static uint64_t mstart; /* the gameplay clock at the match's start (its kills' seconds) */
+int match_kills(const MatchKill **out) { *out = mkills; return mkill_n; }
 void match_begin(int human_lives)
 {
     mcount = 0;
+    mkill_n = 0;
+    mstart = vp_gv();
     int h = (int)mem_r32(&M.cpu, GA(0x80181014u)), a = (int)mem_r32(&M.cpu, GA(0x8018101Cu)); /* humanCarTotal, aiCarTotal */
     for (int i = 0; i < h && i < HK && mcount < MATCH_MAX; i++) { /* every player */
         mcars[mcount] = (MatchCar){i, -1, car_index(r32s(human_rec(i) + 0x90)), 0, 0, 0, 0, human_lives < 1 ? 1 : human_lives};
@@ -406,6 +412,17 @@ static void match_damage(int attacker, int amount)
         }
 }
 int vp_suicide_costs_kill(void); /* vplus/fixes.c */
+static void match_kill_log(int own, int killer, int attack) /* (match_destroyed's: no kill cam replay comes here) */
+{
+    int v = -1, k = -1;
+    for (int i = 0; i < mcount; i++) {
+        if (mslot[i] == own) v = i;
+        if (killer >= 0 && killer != own && mslot[i] == killer) k = i;
+    }
+    if (v < 0 || mkill_n >= MATCH_KILLS_MAX) return;
+    uint64_t secs = (vp_gv() - mstart) / 60;
+    mkills[mkill_n++] = (MatchKill){(uint8_t)v, (uint8_t)(k < 0 ? 0xFF : k), (uint8_t)attack, 0, (uint16_t)(secs > 65535 ? 65535 : secs)};
+}
 static void match_destroyed(int own, int killer)
 {
     int suicide = (killer < 0 || killer == own) && vp_suicide_costs_kill(); /* (its own weapons, a fall, the arena) */
@@ -470,6 +487,7 @@ void feat_Destroyed(CPU *c) /* sub_8011BE10(record, human) */
         }
         if (key >= 0 && key < HK + AI_MAX) last_hit[key].at = 0; /* (a new life: nothing yet) */
         match_destroyed(own, killer);
+        match_kill_log(own, killer, key >= 0 && key < HK + AI_MAX && blow[key].attacker == killer ? blow[key].attack : A_OTHER);
         killcam_destroyed(own, killer);
         vp_car_destroyed(own, killer, key >= 0 && key < HK + AI_MAX && blow[key].attacker == killer ? blow[key].attack : A_OTHER);
         if (human && key >= 0 && key < HK) {
@@ -752,7 +770,7 @@ void feats_keep_register(void)
 #define KEEP(v) killcam_keep(&(v), sizeof(v))
     KEEP(last_hit); KEEP(igniter); KEEP(tags); KEEP(lives_before); KEEP(cur_attack); KEEP(cur_rear); KEEP(cur_attacker_override);
     KEEP(ped_hitter); KEEP(splash_attack); KEEP(eiffel_pending); KEEP(lightning_caster); KEEP(lightning_until); KEEP(blow);
-    KEEP(mcars); KEEP(mslot); KEEP(mhome); KEEP(mcount); KEEP(malive);
+    KEEP(mcars); KEEP(mslot); KEEP(mhome); KEEP(mcount); KEEP(malive); KEEP(mkills); KEEP(mkill_n); KEEP(mstart);
 #undef KEEP
 }
 /* Rollback alone (net/rb_state.c) puts these back with a step's state, so a step run again counts as it first did:

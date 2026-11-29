@@ -32,3 +32,5 @@ int friends_id_packet(uint8_t *out, int where, const char *host_addr, uint16_t h
 /* a match's result (every machine; counted when two agree): players' ids, cars, wins, kills, deaths, damage */
 typedef struct { uint8_t id[MASTER_ID_BYTES]; uint8_t car, won; uint16_t kills, deaths; uint32_t damage; } FriendResult;
 void friends_report(const uint8_t key[8], int vanilla, int arena, int mode, const FriendResult *p, int n);
+/* any packet of this profile to every master: the head (channel, kind, id, secret), then the payload. 0: no profile id */
+int friends_send(int kind, const uint8_t *payload, int len);

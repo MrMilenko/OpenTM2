@@ -120,6 +120,37 @@ static inline RankedVerdict ranked_judge(const RankedRules *r)
     return v;
 }
 
+/* the rules as bytes (the report's, master.h MASTER_RULES_BYTES: 48, the rest 0), and back */
+static inline int ranked_pack(const RankedRules *r, uint8_t out[48])
+{
+    uint8_t *w = out;
+    memset(out, 0, 48);
+    *w++ = r->kind; *w++ = r->mode; *w++ = r->machines; *w++ = r->cpus; *w++ = r->mod_cars; *w++ = r->mod_arena;
+    *w++ = r->private_server; *w++ = r->lan; *w++ = r->weapons;
+    for (int i = 0; i < 7; i++) *w++ = r->ammo[i];
+    *w++ = r->refill_any; *w++ = r->infinite; *w++ = r->roulette; *w++ = r->energy; *w++ = r->health; *w++ = r->turbo;
+    *w++ = r->pickup_respawn; *w++ = r->specials; *w++ = r->special_recharge; *w++ = r->special_pickups; *w++ = r->special_ammo;
+    *w++ = r->hazards; *w++ = r->destructibles; *w++ = r->falloff; *w++ = r->mines;
+    *w++ = (uint8_t)r->drivers; *w++ = (uint8_t)(r->drivers >> 8); *w++ = r->teams;
+    *w++ = r->jugg_health; *w++ = r->jugg_full_heal; *w++ = r->jugg_weapon; *w++ = r->jugg_ram; *w++ = r->jugg_infinite;
+    *w++ = r->jugg_force; *w++ = r->jugg_invisible; *w++ = r->mode_custom;
+    return (int)(w - out); /* (43) */
+}
+static inline void ranked_unpack(RankedRules *r, const uint8_t in[48])
+{
+    const uint8_t *p = in;
+    memset(r, 0, sizeof *r);
+    r->kind = *p++; r->mode = *p++; r->machines = *p++; r->cpus = *p++; r->mod_cars = *p++; r->mod_arena = *p++;
+    r->private_server = *p++; r->lan = *p++; r->weapons = *p++;
+    for (int i = 0; i < 7; i++) r->ammo[i] = *p++;
+    r->refill_any = *p++; r->infinite = *p++; r->roulette = *p++; r->energy = *p++; r->health = *p++; r->turbo = *p++;
+    r->pickup_respawn = *p++; r->specials = *p++; r->special_recharge = *p++; r->special_pickups = *p++; r->special_ammo = *p++;
+    r->hazards = *p++; r->destructibles = *p++; r->falloff = *p++; r->mines = *p++;
+    r->drivers = (uint16_t)(p[0] | p[1] << 8); p += 2; r->teams = *p++;
+    r->jugg_health = *p++; r->jugg_full_heal = *p++; r->jugg_weapon = *p++; r->jugg_ram = *p++; r->jugg_infinite = *p++;
+    r->jugg_force = *p++; r->jugg_invisible = *p++; r->mode_custom = *p++;
+}
+
 /* the tags' names (the website's and the log's), by bit */
 static const char *const ranked_tag_names[15] = {"no health", "no turbo", "no freeze", "no mines", "",
     "no shields", "no hazards", "no destructibles", "no fall deaths", "mines stay", "limited cars", "teams",

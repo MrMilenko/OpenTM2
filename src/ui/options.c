@@ -18115,6 +18115,102 @@ static int match_winner(int result, int mode, char *title, size_t n)
     return team;
 }
 
+/* v1.1.0's stats: a Ranked match's report to the masters (net/master.h REPORT), the same on every machine: the rules
+ * (judged here and again on the master), each player's result and every kill. The machines and computer cars as the
+ * match had them (not the lobby's now: a player may have left). Guests (no online id) and a split screen's spectators
+ * are left out; a guest's kills name no one */
+static void net_stats_report(int team)
+{
+    const LobbyView *lv = lobby_view(netplay_lobby());
+    RankedRules r;
+    if (!net_ranked_rules(&r)) return;
+    r.machines = 0;
+    for (int n = 0; n < SES_MAX_NODES; n++) {
+        if (lv->start.first[n] == 0xFF || !lv->m[n].count) continue;
+        int plays = 0;
+        for (int i = 0; i < lv->m[n].count; i++) plays |= !lobby_player_spectates(&lv->m[n], i);
+        r.machines += plays;
+    }
+    r.cpus = 0;
+    for (int i = 0; i < match_cars(); i++) r.cpus += match_car(i)->ai >= 0;
+    RankedVerdict v = ranked_judge(&r);
+    if (v.table == RANK_NONE || v.table == RANK_RECORDS) { /* (Co-op and Survival's records: their own report, later) */
+        fprintf(stderr, "stats: not reported (%s)\n", v.why ? v.why : "records");
+        return;
+    }
+    uint8_t m[1200], *w = m, key[8]; /* (the key: the same on every machine, the match's seed and its number) */
+    for (int k = 0; k < 4; k++) key[k] = (uint8_t)(lv->start.seed >> (8 * k)), key[4 + k] = (uint8_t)(lv->starts >> (8 * k));
+    const MatchKill *mk;
+    int nk = match_kills(&mk), parts = 1 + (nk + MASTER_REPORT_KILLS_PART - 1) / MASTER_REPORT_KILLS_PART;
+    memcpy(w, key, 8); w += 8;
+    *w++ = MASTER_REPORT_FORMAT; *w++ = 0; *w++ = (uint8_t)parts;
+    char ver[12] = {0};
+    strncpy(ver, update_current(), sizeof ver);
+    memcpy(w, ver, 12); w += 12;
+    ranked_pack(&r, w); w += MASTER_RULES_BYTES;
+    int arena = battle_match()->arena;
+    uint64_t fp = 0;
+    if (arena >= ARENA_MOD_BASE) {
+        int idx[ARENA_MODS_MAX], n = mod_arenas(idx), k = arena - ARENA_MOD_BASE;
+        if (k >= 0 && k < n) fp = mods_get(idx[k])->fingerprint;
+    }
+    *w++ = mem_r8(&M.cpu, GA(0x8016475Cu) + 24); /* (the level played: a random arena's pick) */
+    *w++ = (uint8_t)arena;
+    for (int k = 0; k < 8; k++) *w++ = (uint8_t)(fp >> (8 * k));
+    int secs = nk ? mk[nk - 1].secs : 0;
+    *w++ = (uint8_t)secs; *w++ = (uint8_t)(secs >> 8);
+    *w++ = (uint8_t)(team < 0 ? 0xFF : team);
+    *w++ = (uint8_t)nk; *w++ = (uint8_t)(nk >> 8);
+    uint8_t *count = w++, human_of[MATCH_MAX];
+    *count = 0;
+    static const uint8_t none[MASTER_ID_BYTES];
+    for (int i = 0; i < match_cars(); i++) {
+        const MatchCar *mc = match_car(i);
+        human_of[i] = mc->ai >= 0 ? 0xFE : 0xFF;
+        if (mc->human < 0 || *count >= 16) continue;
+        const uint8_t *oid = NULL;
+        int node = -1, spect = 0;
+        for (int n = 0; n < SES_MAX_NODES && !oid; n++)
+            if (lv->start.first[n] != 0xFF && mc->human >= lv->start.first[n] && mc->human < lv->start.first[n] + lv->m[n].count) {
+                oid = lv->m[n].p[mc->human - lv->start.first[n]].online_id;
+                node = n, spect = lobby_player_spectates(&lv->m[n], mc->human - lv->start.first[n]);
+            }
+        if (spect) continue;
+        human_of[i] = (uint8_t)mc->human;
+        if (!oid || !memcmp(oid, none, MASTER_ID_BYTES)) continue; /* (a guest: no stats) */
+        memcpy(w, oid, MASTER_ID_BYTES); w += MASTER_ID_BYTES;
+        int tm = vp_team_of_human(mc->human);
+        *w++ = (uint8_t)mc->human; *w++ = (uint8_t)node; *w++ = (uint8_t)mc->car; *w++ = (uint8_t)(tm < 0 ? 0xFF : tm);
+        *w++ = (uint8_t)mc->place;
+        *w++ = (uint8_t)(team >= 0 ? tm == team : results_winner == mc);
+        *w++ = (uint8_t)mc->kills; *w++ = (uint8_t)(mc->kills >> 8);
+        *w++ = (uint8_t)mc->deaths; *w++ = (uint8_t)(mc->deaths >> 8);
+        for (int k = 0; k < 4; k++) *w++ = (uint8_t)((uint32_t)mc->damage >> (8 * k));
+        *w++ = (uint8_t)(mc->lives < 0 ? 0 : mc->lives);
+        (*count)++;
+    }
+    if (*count < 2) { fprintf(stderr, "stats: not reported (fewer than 2 players with an online id)\n"); return; }
+    int sent = friends_send(MASTER_REPORT, m, (int)(w - m));
+    for (int part = 1; part < parts; part++) { /* the kills */
+        int from = (part - 1) * MASTER_REPORT_KILLS_PART, n = nk - from < MASTER_REPORT_KILLS_PART ? nk - from : MASTER_REPORT_KILLS_PART;
+        w = m;
+        memcpy(w, key, 8); w += 8;
+        *w++ = MASTER_REPORT_FORMAT; *w++ = (uint8_t)part; *w++ = (uint8_t)parts;
+        *w++ = (uint8_t)from; *w++ = (uint8_t)(from >> 8); *w++ = (uint8_t)n;
+        for (int k = 0; k < n; k++) {
+            const MatchKill *e = &mk[from + k];
+            *w++ = e->victim < MATCH_MAX ? human_of[e->victim] : 0xFF;
+            *w++ = e->killer < MATCH_MAX ? human_of[e->killer] : 0xFF;
+            *w++ = e->attack; *w++ = (uint8_t)e->secs; *w++ = (uint8_t)(e->secs >> 8);
+        }
+        friends_send(MASTER_REPORT, m, (int)(w - m));
+    }
+    char tags[256] = "";
+    for (int b = 0; b < 15; b++)
+        if (v.tags >> b & 1) snprintf(tags + strlen(tags), sizeof tags - strlen(tags), "%s%s", tags[0] ? ", " : "", ranked_tag_names[b]);
+    fprintf(stderr, "stats: %s report: %d players, %d kills, %d parts, table %d%s%s\n", sent ? "sent the" : "no masters for the",
+            *count, nk, parts, v.table, tags[0] ? "; tags: " : "", tags);
+}
 static int battle_results(int result, int mode)
 {
     static char title[64];
@@ -18212,33 +18308,7 @@ static int battle_results(int result, int mode)
         fprintf(stderr, "challenge match: %s kills %d deaths %d damage %d place %d\n", name, match_car(i)->kills,
                 match_car(i)->deaths, match_car(i)->damage, match_car(i)->place);
     }
-    if (netplay_in_match() && netplay_lobby()) { /* online: the match's result to the masters (the stats: counted once two
-                                                  * machines agree; not with mods: none exist yet, so every match) */
-        const LobbyView *lv = lobby_view(netplay_lobby());
-        FriendResult fr[MASTER_RESULT_PLAYERS];
-        int fn = 0;
-        static const uint8_t none[MASTER_ID_BYTES];
-        for (int i = 0; i < match_cars() && fn < MASTER_RESULT_PLAYERS; i++) {
-            const MatchCar *mc = match_car(i);
-            if (mc->human < 0) continue;
-            const uint8_t *oid = NULL;
-            for (int n = 0; n < SES_MAX_NODES && !oid; n++)
-                if (lv->start.first[n] != 0xFF && mc->human >= lv->start.first[n] && mc->human < lv->start.first[n] + lv->m[n].count)
-                    oid = lv->m[n].p[mc->human - lv->start.first[n]].online_id;
-            if (!oid || !memcmp(oid, none, MASTER_ID_BYTES)) continue; /* (a guest: no stats) */
-            memcpy(fr[fn].id, oid, MASTER_ID_BYTES);
-            fr[fn].car = (uint8_t)mc->car;
-            fr[fn].won = (uint8_t)(results_winner == mc);
-            fr[fn].kills = (uint16_t)mc->kills;
-            fr[fn].deaths = (uint16_t)mc->deaths;
-            fr[fn].damage = (uint32_t)mc->damage;
-            fn++;
-        }
-        uint8_t key[8]; /* (the same on every machine: the match's seed and its number) */
-        for (int k = 0; k < 4; k++) key[k] = (uint8_t)(lv->start.seed >> (8 * k)), key[4 + k] = (uint8_t)(lv->starts >> (8 * k));
-        const int no_mods = 1; /* (the user's: modded games are not counted; Vanilla Plus is) */
-        friends_report(key, no_mods, battle_match()->arena, battle_match_type() ? battle_match_type()->mode : 0, fr, fn);
-    }
+    if (netplay_in_match() && netplay_lobby()) net_stats_report(team); /* online: a Ranked match's report to the masters */
     if (results_skip) return 0; /* (a custom tournament's stage: counted, no screen) */
     if (trun.versus) { /* a Versus Tournament's stage: the standings a while, then on (no choices: every machine the same) */
         if (versus_final_on()) { /* the players' medals to their Stats (each machine its own players) */

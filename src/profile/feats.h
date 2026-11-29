@@ -118,6 +118,12 @@ void match_begin(int human_lives); /* at the round's start (rtMainLoop); the pla
 int match_cars(void);
 const MatchCar *match_car(int i);
 int match_alive(void);
+/* The match's kills in order (v1.1.0's stats: each kill's killer and victim, as the tally's indexes, match_car; the
+ * attack, vplus/fixes.c's A_x; the seconds into the match): kept with the tally (rollback, the kill cam, a machine
+ * joining), so every machine has the same list. killer 0xFF: none (a fall, the arena, its own weapon) */
+typedef struct { uint8_t victim, killer, attack, pad; uint16_t secs; } MatchKill;
+enum { MATCH_KILLS_MAX = 512 };
+int match_kills(const MatchKill **out); /* how many (at most MATCH_KILLS_MAX: the first ones kept) */
 void match_add_points(int slot, int n); /* the car with this object slot */
 int match_points_of(int slot);
 void match_sample(void);          /* tests: a played-out match */
