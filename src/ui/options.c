@@ -437,7 +437,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE,
        ACT_GT_DESC, ACT_SURVIVAL_START, ACT_RECHECK_PADS, ACT_LOBBY_CAR, ACT_LOBBY_EDIT, ACT_LOBBY_QUIT, ACT_TOUR_START,
        ACT_NET_MODE, ACT_NET_REFRESH, ACT_NET_JOIN, ACT_NET_NAME, ACT_NET_GAME, ACT_NET_CREATE, ACT_NET_SAY, ACT_NET_START,
        ACT_NET_LEAVE, ACT_NET_PL_ADD, ACT_NET_PL_REMOVE, ACT_NET_PLAYER, ACT_NET_CAR, ACT_NET_KICK, ACT_NET_VOTEKICK, ACT_NET_MAKE_HOST,
-       ACT_NET_ADDRESS, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME,
+       ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
        ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_NET_MODS_GET, ACT_NET_PASSWORD }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
 static void lobby_cpu_remove(void);
@@ -3029,6 +3029,7 @@ static int net_ranked_rules(RankedRules *r)
                      t->koth_move != d.koth_move || t->koth_hills != d.koth_hills || t->koth_spots != d.koth_spots;
     return 1;
 }
+static void net_scramble_teams(Lobby *l); /* (below) */
 /* the lobby's line: RANKED (Co-op and Survival: their records, the host's Ranked on), RANKED: <ITS TABLE>, UNRANKED:
  * <WHY>, or nothing (Co-op or Survival with Ranked off) */
 static void net_ranked_line(char *out, size_t n)
@@ -3036,6 +3037,11 @@ static void net_ranked_line(char *out, size_t n)
     RankedRules r;
     if (!net_ranked_rules(&r)) { out[0] = 0; return; }
     RankedVerdict v = ranked_judge(&r);
+    { /* tests: TM2PC_TEST_SCRAMBLE=N, the host presses Scramble teams once N machines are in */
+        static int done;
+        const char *e = getenv("TM2PC_TEST_SCRAMBLE");
+        if (e && !done && lobby_is_host(netplay_lobby()) && r.machines >= atoi(e)) { done = 1; net_scramble_teams(netplay_lobby()); }
+    }
     static const char *const tables[] = {"", "RANKED", "RANKED: JUGGERNAUT", "RANKED: HUNTED", "RANKED: KING OF THE HILL",
                                          "RANKED"};
     if (v.table == RANK_NONE && !v.why) out[0] = 0; /* (Co-op or Survival with the host's Ranked off: nothing to say) */
@@ -3769,6 +3775,11 @@ static void net_host_rows(void)
     add_choice("Teams", net_server.game == NET_GAME_CHALLENGE ? "Team games: the players pick their team, or the server balances them."
                : "Teams: Challenge Match only.", get_net_server, set_net_server, NS_TEAM_MODE, team_mode_values, 2)->locked =
         net_server.game != NET_GAME_CHALLENGE;
+    if (net_in_server && net_server.host && net_server.game == NET_GAME_CHALLENGE && net_teams() >= 2) {
+        add_page("Scramble teams", PAGE_ACTION, "The same number of teams, the players shuffled across them as evenly as they go: "
+                 "new teammates, the same setup.");
+        rows[row_count - 1].act = ACT_NET_SCRAMBLE;
+    }
     add_page(net_in_server ? "Back to server" : "Create server", PAGE_ACTION, "With these settings.");
     rows[row_count - 1].act = ACT_NET_CREATE;
     rows[row_count - 1].arg = net_server.game;
@@ -3818,6 +3829,36 @@ static void net_balance_teams(Lobby *l)
             lobby_set_team(l, n, i, best);
             fprintf(stderr, "network: %s on team %d\n", v->m[n].p[i].name, best + 1);
         }
+}
+/* (host) Scramble teams (the user's 2026-11-29): the same number of teams, the players (not a split screen's spectators)
+ * dealt out at random as evenly as they go; a deal like the one before is dealt again (a few times), so the teams change */
+static void net_scramble_teams(Lobby *l)
+{
+    int teams = net_teams();
+    if (teams < 2) return;
+    const LobbyView *v = lobby_view(l);
+    int node[32], idx[32], before[32], n = 0;
+    for (int nd = 0; nd < SES_MAX_NODES; nd++)
+        for (int i = 0; v->m[nd].present && i < v->m[nd].count && n < 32; i++)
+            if (!lobby_player_spectates(&v->m[nd], i)) node[n] = nd, idx[n] = i, before[n] = v->m[nd].p[i].team, n++;
+    if (n < 2) return;
+    int order[32], team[32];
+    for (int tries = 0; tries < 8; tries++) {
+        for (int k = 0; k < n; k++) order[k] = k;
+        for (int k = n - 1; k > 0; k--) { int j = (int)SDL_rand(k + 1), t = order[k]; order[k] = order[j]; order[j] = t; }
+        int base = (int)SDL_rand(teams); /* (which team gets the odd player: not always red) */
+        for (int k = 0; k < n; k++) team[order[k]] = (base + k) % teams;
+        int same = 1; /* (the same split as before, the teams' colors aside: dealt again) */
+        for (int a = 0; a < n && same; a++)
+            for (int b = a + 1; b < n && same; b++) same = (team[a] == team[b]) == (before[a] == before[b]);
+        if (!same) break;
+    }
+    for (int k = 0; k < n; k++) {
+        if (node[k] == 0) battle_match()->player_team[idx[k] & 3] = team[k]; /* (the host's own: its match) */
+        lobby_set_team(l, node[k], idx[k], team[k]);
+        fprintf(stderr, "network: %s on team %d (scrambled)\n", v->m[node[k]].p[idx[k]].name, team[k] + 1);
+    }
+    net_chat_add("SERVER", "Teams scrambled.");
 }
 static int net_room(void) /* the players' room: the co-op games 4; else the most players, less the fixed computer cars */
 {
@@ -4469,6 +4510,9 @@ static int net_action(int act, int arg)
         if (arg >= 0 && arg < 4) lobby_car[arg] = lobby_skin[arg] = -1;
         if (arg >= 0 && arg < 4 && netplay_lobby()) net_car[arg] = net_skin[arg] = -1; /* (a server's lobby: sent) */
         fprintf(stderr, "lobby: player %d's car random\n", arg + 1);
+        return NET_BACK;
+    case ACT_NET_SCRAMBLE: /* (host) the players shuffled across the teams (net_scramble_teams) */
+        if (netplay_lobby() && !netplay_in_match()) net_scramble_teams(netplay_lobby());
         return NET_BACK;
     case ACT_NET_MAKE_HOST: { /* the server to that machine: every machine told, then this one leaves and joins it again
                                * (net_sync, lobby_handover_ready); the others carry on as after a host leaving */
