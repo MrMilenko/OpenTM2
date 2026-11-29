@@ -82,7 +82,8 @@ enum { LISTING_BYTES = 4 + 4 + 32 + 24 + 32 + 2 + 6, LISTING_MODS = LISTING_BYTE
        LISTING_REGION = LISTING_LOCKED + 2, /* (the host's continent, 2 letters: still within the 160) */
        LISTING_WHO = LISTING_REGION + 240, /* (the players there: past the 160 an older master keeps, so it drops them
                                             * and its browsers show none; tools/master/master.c keeps LISTING_MAX) */
-       LISTING_FULL = LISTING_WHO };
+       LISTING_RANKED = LISTING_WHO + 1, /* (v1.1.0: Ranked or Unranked; within the masters' 400) */
+       LISTING_FULL = LISTING_RANKED };
 typedef char listing_fits_masters[LISTING_REGION <= 160 && LISTING_FULL <= 400 ? 1 : -1];
 
 /* ---- the build ---- */
@@ -749,6 +750,7 @@ static int put_listing(uint8_t *w, const LobbyListing *s)
     *w++ = s->locked;
     memcpy(w, s->region, 2); w += 2;
     memcpy(w, s->who, 240); w += 240;
+    *w++ = s->ranked;
     return (int)(w - w0);
 }
 static int get_listing(const uint8_t *r, int len, LobbyListing *s)
@@ -765,6 +767,7 @@ static int get_listing(const uint8_t *r, int len, LobbyListing *s)
     if (len >= LISTING_LOCKED) s->locked = *r++;
     if (len >= LISTING_REGION) { memcpy(s->region, r, 2); s->region[2] = 0; r += 2; }
     if (len >= LISTING_WHO) { memcpy(s->who, r, 240); s->who[239] = 0; r += 240; }
+    s->ranked = len >= LISTING_RANKED ? *r++ : 0;
     return 1;
 }
 void lobby_set_password(Lobby *l, const char *password)
@@ -776,9 +779,12 @@ void lobby_set_password(Lobby *l, const char *password)
 void lobby_set_listing(Lobby *l, const LobbyListing *info)
 {
     uint16_t port = l->listing.port;
+    uint8_t ranked = l->listing.ranked;
     l->listing = *info;
     l->listing.port = port;
+    l->listing.ranked = ranked;
 }
+void lobby_set_ranked(Lobby *l, int ranked) { if (l) l->listing.ranked = (uint8_t)ranked; }
 static int listing_now(const Lobby *l, uint8_t *out) /* (host) the listing, its players as they are now */
 {
     LobbyListing s = l->listing;

@@ -59,6 +59,8 @@ int friends_id_packet(uint8_t *out, int where, const char *host_addr, uint16_t h
     memcpy(w, F.name, MASTER_NAME_BYTES); w += MASTER_NAME_BYTES;
     *w++ = (uint8_t)where;
     if (where == 2) w = master_put_addr(w, host_addr ? host_addr : "", host_port);
+    int profile_stats_name(void); /* profile/profile.c */
+    *w++ = (uint8_t)(profile_stats_name() == 1); /* (v1.1.0's flags: bit 0, the name on the website's stats) */
     return (int)(w - out);
 }
 
@@ -185,6 +187,14 @@ int friends_parse_code(const char *code, uint8_t id[MASTER_ID_BYTES])
     return 1;
 }
 
+int friends_send(int kind, const uint8_t *payload, int len)
+{
+    if (!F.have || !F.masters || len < 0 || len > 1200) return 0;
+    uint8_t m[1300], *w = head(m, kind);
+    memcpy(w, payload, (size_t)len);
+    send_all(m, (int)(w - m) + len);
+    return 1;
+}
 void friends_report(const uint8_t key[8], int vanilla, int arena, int mode, const FriendResult *p, int n)
 {
     if (!F.have || !F.masters || n < 2 || n > MASTER_RESULT_PLAYERS) return;

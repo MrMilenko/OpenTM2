@@ -7,6 +7,14 @@ The newest update is at the top.
 
 ---
 
+## v1.1.0 (upcoming)
+
+### General (V1.1.0)
+
+- **Lava in tournaments:** in the Tournament (and Custom Tournaments), computer cars burn in lava only near the car they're chasing again, as in the original. Challenge Matches and Survival keep the v1.0.24 rule: computer cars burn in lava like players.
+
+---
+
 ## v1.0.24 (November 28, 2026)
 
 ### General (V1.0.24)

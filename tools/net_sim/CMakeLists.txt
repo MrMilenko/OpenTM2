@@ -28,7 +28,7 @@ add_executable(lobby_test lobby_test.c "${NET}/lobby.c" "${NET}/friends.c" "${NE
 target_link_libraries(lobby_test PRIVATE net_udp)
 target_compile_options(lobby_test PRIVATE -Wall -Wextra -Wno-missing-field-initializers -O2 -g)
 # the master server (tools/master/master.c, src/net/master.h): the internet's server list and hole punching
-add_executable(tm2_master ../master/master.c ../master/accounts.c)
+add_executable(tm2_master ../master/master.c ../master/accounts.c ../master/ranked_stats.c)
 target_link_libraries(tm2_master PRIVATE net_udp)
 target_compile_options(tm2_master PRIVATE -Wall -Wextra -O2 -g)
 target_include_directories(tm2_master PRIVATE "${NET}")

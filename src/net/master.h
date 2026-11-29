@@ -28,7 +28,23 @@
  * - FRIEND_ANSWER: id, secret, the other's id, 1 accept, 0 decline, 2 remove (a friend no more).
  * - RESULT (each machine at a match's end, a vanilla ruleset only): id, secret, the match's key (8 bytes: the same on
  *   every machine), the ruleset (1 vanilla), arena, mode, the count, then each player: id, car, won, kills (16 bits),
- *   deaths (16), damage (32). Counted once two machines agree (stats per player and car). */
+ *   deaths (16), damage (32). Counted once two machines agree (stats per player and car). Before v1.1.0.
+ * - REPORT (v1.1.0's stats, docs/STATS_FORMAT.md; each machine at a Ranked match's end): id, secret, the match's key (8),
+ *   the report's format (1), part, parts; then part 0: the game's version (12 bytes, 0-padded), the rules
+ *   (MASTER_RULES_BYTES: net/ranked.h ranked_pack, judged again on the master), the arena played (the game's level), the
+ *   match's arena setting, a mod arena's fingerprint (8; 0 none), the arena's name (24, 0-padded), the match's seconds
+ *   (16), the winning team (0xFF none),
+ *   the kills' count (16), the players' count, then each player (MASTER_REPORT_PLAYER_BYTES): id, human, machine, car,
+ *   team (0xFF none), rank (1 the best: the results' order), won, kills (16), deaths (16), damage (32), lives left. Parts 1..: kills from index (16),
+ *   count, each (MASTER_REPORT_KILL_BYTES): victim (a human), killer (a human, 0xFE a computer car, 0xFF none), attack,
+ *   seconds (16). Every machine sends the same report; the master counts it once most machines agree.
+ * - RECORD (v1.1.0; each machine as a Co-op Tournament level is won, or a Survival run ends, the host's Ranked on): id,
+ *   secret, the run's key (8), the format (1), what (0 Survival, 1 Co-op Tournament), the game's version (12), the rules
+ *   (MASTER_RULES_BYTES), the difficulty (0-2), the level (Co-op; 0), the arena's name (24), the round reached (Survival),
+ *   won (Survival: all the rounds), the seconds (32: Co-op the level's, Survival the run's), the players in it, then the
+ *   ids of those with one (count, then each 8). Counted as REPORT is. What 2: a Versus Tournament's end (Ranked as its
+ *   stages are): the level and round bytes the winners' mask (low, high: bit k the k-th id; a tie, several), up to 16
+ *   ids, then each id's car (picked at the start). */
 #ifndef TM2_NET_MASTER_H
 #define TM2_NET_MASTER_H
 
@@ -49,6 +65,9 @@ enum {
     MASTER_FRIENDS_MAX = 64,       /* a profile's friends (and requests to it) at most */
     MASTER_FRIENDS_PART = 12,      /* entries a FRIENDS packet */
     MASTER_FRIEND_BYTES = MASTER_ID_BYTES + MASTER_NAME_BYTES + 2 + MASTER_ADDR_BYTES + MASTER_SERVER_BYTES,
+    MASTER_REPORT = 16, MASTER_REPORT_FORMAT = 1, MASTER_RULES_BYTES = 48, MASTER_RECORD = 17,
+    MASTER_REPORT_PLAYER_BYTES = MASTER_ID_BYTES + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 2 + 4 + 1,
+    MASTER_REPORT_KILL_BYTES = 5, MASTER_REPORT_KILLS_PART = 200,
     MASTER_RESULT_PLAYERS = 16,
     MASTER_RESULT_PLAYER_BYTES = MASTER_ID_BYTES + 1 + 1 + 2 + 2 + 4
 };

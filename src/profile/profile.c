@@ -626,6 +626,9 @@ static void verify_progress(void)
 /* ---- the profile online (net/friends.h): its id (5 random bytes: the friend code) and secret, made once ---- */
 static uint8_t online_id[8], online_secret[16];
 static int online_have;
+static int stats_name = -1; /* v1.1.0's stats: the profile's name on the website (1), an alias (0), not asked yet (-1) */
+int profile_stats_name(void) { return stats_name; }
+void profile_set_stats_name(int on) { stats_name = on ? 1 : 0; profile_save(); }
 static int unhex_n(uint8_t *b, const char *s, int n)
 {
     for (int i = 0; i < n; i++) { unsigned v; if (sscanf(s + 2 * i, "%2x", &v) != 1) return 0; b[i] = (uint8_t)v; }
@@ -660,6 +663,7 @@ static void load_key(const char *section, const char *key, const char *val, void
     if (!strcmp(section, "online")) {
         if (!strcmp(key, "id") && strlen(val) >= 16 && unhex_n(online_id, val, 8)) online_have |= 1;
         else if (!strcmp(key, "secret") && strlen(val) >= 32 && unhex_n(online_secret, val, 16)) online_have |= 2;
+        else if (!strcmp(key, "stats_name")) stats_name = !strcmp(val, "yes") ? 1 : !strcmp(val, "no") ? 0 : -1;
         return;
     }
     int *had_controls = ctx;
@@ -792,6 +796,10 @@ void profile_save(void)
         for (int i = 0; i < 16; i++) fprintf(f, "%02x", online_secret[i]);
         fprintf(f, "\n");
     }
+    if (stats_name >= 0) { /* (v1.1.0: its name on the website's stats, yes or no; not written until asked) */
+        if (online_have != 3) fprintf(f, "\n[online]\n");
+        fprintf(f, "stats_name = %s\n", stats_name ? "yes" : "no");
+    }
     int bad = ferror(f);
     if (fclose(f) || bad || !SDL_RenamePath(tmp, path)) {
         fprintf(stderr, "profile %s: cannot write %s (the file before kept)\n", name, path);
@@ -807,6 +815,7 @@ void profile_load(void)
     memset(save_checks, 0, sizeof save_checks);
     loaded_check[0] = 0;
     online_have = 0; /* (a half-read identity is not one: made again) */
+    stats_name = -1;
     feats_clear(0);
     battle_clear();
     hud_reset_player(0);
@@ -1180,6 +1189,7 @@ int profile_create(const char *who, int pic)
     memset(save_checks, 0, sizeof save_checks);
     loaded_check[0] = 0;
     online_have = 0; /* (its own made at its first time online) */
+    stats_name = -1;
     feats_clear(0);
     battle_clear();
     hud_reset_player(0);

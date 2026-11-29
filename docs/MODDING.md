@@ -14,7 +14,7 @@
 - The user's decisions (2026-10-25): Select cycles a car's looks in every car select (skins out of Left/Right; mod cars
   at the end of Left/Right); a skin's own name, portraits (`portrait_1/2.bmp`) and CAR INFO (`carinfo.bmp`, 640 x 480);
   Options > Mods split by kind with On/Off (`[mods]` in tm2pc.ini by uid) and a grayed mod's reason; online: the
-  server's mods downloaded on joining after a pop-up, a size limit (default 50 MB) in Online Services. (Built on branch
+  server's mods downloaded on joining after a pop-up, a size limit (default 50 MB) in Online Settings. (Built on branch
   mods-select-and-page: untested until the user's playtest ends.)
 - Online (branch mods-select-and-page): `src/mods/mod_files.c` (each kind's allowed file names, content checks: DXSP /
   TXSP / BMP / WAV / text, size limits, FNV-1a fingerprints, the receiver's staging folder; `tm2pc --test-mod-download

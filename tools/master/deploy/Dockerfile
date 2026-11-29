@@ -3,8 +3,8 @@
 FROM alpine:3.20 AS build
 RUN apk add --no-cache gcc musl-dev
 WORKDIR /src
-COPY master.c master.h accounts.c accounts.h net_udp.c net_udp.h session.h rollback.h ./
-RUN gcc -O2 -I. -o tm2_master master.c accounts.c net_udp.c
+COPY master.c master.h accounts.c accounts.h ranked_stats.c ranked_stats.h ranked.h net_udp.c net_udp.h session.h rollback.h ./
+RUN gcc -O2 -I. -o tm2_master master.c accounts.c ranked_stats.c net_udp.c -lm
 
 FROM alpine:3.20
 COPY --from=build /src/tm2_master /usr/local/bin/tm2_master

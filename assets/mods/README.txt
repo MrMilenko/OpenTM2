@@ -59,7 +59,7 @@ game starts, since it needs the other mods.
 Online
 ------
 A server uses the host's skins, characters and arenas that are on. Joining one, the game lists the mods you do not have and asks whether to
-download them (up to the limit in Online Services, 50 MB unless you change it). Each file is checked before it is kept:
+download them (up to the limit in Online Settings, 50 MB unless you change it). Each file is checked before it is kept:
 only the file names a mod of its kind may have, contents that match the name (a model, a texture pack, a picture...),
 exactly the server's files, nothing outside its own folder in mods. Downloaded mods stay in your mods folder.
 

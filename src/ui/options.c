@@ -30,6 +30,7 @@
 #include "mods/mods.h"
 #include "mods/mod_arena.h"
 #include "net/lobby_mods.h"
+#include "net/ranked.h"
 #include "vplus/vplus.h"
 #include "vplus/podium.h"
 #include "music/music.h"
@@ -375,7 +376,7 @@ static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDE
                                                     "DRIVERS", "TEAMS", "WEAPONS AND PICKUPS", "ENERGY ATTACKS", "PICKUPS",
                                                     "ARENA HAZARDS", "NETWORK PLAY", "PASSWORD", "SURVIVAL", "CUSTOMIZE HUD", "LOBBY", "JUGGERNAUT", "GUN GAME", "HUNTED", "KING OF THE HILL", "TEAMS", "STATS", "CUSTOM TOURNAMENT", "CPU DRIVERS",
                                                     "ONLINE", "SERVERS", "FILTERS", "HOST SERVER", "CO-OP TOURNAMENT", "VERSUS TOURNAMENT",
-                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SERVICES", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS"};
+                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS"};
 /* Where O goes back to from each page (the main page closes the pages). */
 static const PageId page_parent[PAGE_COUNT] = {
     PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_AUDIO, PAGE_CONTROLS, PAGE_MAIN, PAGE_PROFILES,
@@ -436,7 +437,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE,
        ACT_GT_DESC, ACT_SURVIVAL_START, ACT_RECHECK_PADS, ACT_LOBBY_CAR, ACT_LOBBY_EDIT, ACT_LOBBY_QUIT, ACT_TOUR_START,
        ACT_NET_MODE, ACT_NET_REFRESH, ACT_NET_JOIN, ACT_NET_NAME, ACT_NET_GAME, ACT_NET_CREATE, ACT_NET_SAY, ACT_NET_START,
        ACT_NET_LEAVE, ACT_NET_PL_ADD, ACT_NET_PL_REMOVE, ACT_NET_PLAYER, ACT_NET_CAR, ACT_NET_KICK, ACT_NET_VOTEKICK, ACT_NET_MAKE_HOST,
-       ACT_NET_ADDRESS, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME,
+       ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
        ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_NET_MODS_GET, ACT_NET_PASSWORD }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
 static void lobby_cpu_remove(void);
@@ -652,7 +653,7 @@ static void net_named(int kind, const char *text); /* (below: Network Play) */
 static int game_type_name_done(void)
 {
     if (naming.game_type >= 4 && naming.game_type <= 9) { /* Network Play: a chat line, the server's name, its address, a
-                                                           * friend code; Online Services: the master servers */
+                                                           * friend code; Online Settings: the master servers */
         net_named(naming.game_type, naming.text);
         naming.active = 0;
         return 1;
@@ -1200,7 +1201,17 @@ static Row *add_choice(const char *label, const char *desc, int (*get)(int), voi
     return r;
 }
 
-/* Online Services: the mods' download limit ([network] mod_download_limit, MB; 0 none) */
+/* Online Settings: the profile's name on the website's stats (v1.1.0; profile/profile.c), off until the player says */
+void netplay_masters_changed(void); /* net/game_tm2.c */
+static void ui_stats_ask(void); /* (below, with QUIT OPENTM2?: the website stats' question, once) */
+static int get_stats_name(int arg) { (void)arg; return profile_stats_name() == 1; }
+static void set_stats_name(int arg, int v)
+{
+    (void)arg;
+    profile_set_stats_name(v);
+    netplay_masters_changed(); /* (the masters told now: the ID packet's flag) */
+}
+/* Online Settings: the mods' download limit ([network] mod_download_limit, MB; 0 none) */
 enum { MOD_LIMITS = 8 };
 static const int mod_limit_mb[MOD_LIMITS] = {10, 25, 50, 100, 250, 500, 1000, 0};
 static const char *const mod_limit_values[MOD_LIMITS] = {"10 MB", "25 MB", "50 MB", "100 MB", "250 MB", "500 MB", "1 GB", "NO LIMIT"};
@@ -1521,9 +1532,9 @@ enum { BF_ARENA, BF_DIFFICULTY, BF_OPPONENTS, BF_LIVES, BF_TEAMS, BF_KILLS, BF_T
 enum { KILLS_STEPS = 8, TIME_STEPS = 7 };
 static const int kills_steps[KILLS_STEPS] = {0, 5, 10, 15, 20, 25, 30, 50}, time_steps[TIME_STEPS] = {0, 3, 5, 10, 15, 20, 30};
 static const char *const kills_values[KILLS_STEPS] = {"OFF", "5", "10", "15", "20", "25", "30", "50"};
-enum { POINTS_STEPS = 8 }; /* King of the Hill's and Hunted's points to win: a point a second */
-static const int points_steps[POINTS_STEPS] = {0, 50, 100, 150, 200, 300, 500, 1000};
-static const char *const points_values[POINTS_STEPS] = {"OFF", "50", "100", "150", "200", "300", "500", "1000"};
+enum { POINTS_STEPS = 9 }; /* King of the Hill's and Hunted's points to win: a point a second (60: the user's 2026-11-29) */
+static const int points_steps[POINTS_STEPS] = {0, 50, 60, 100, 150, 200, 300, 500, 1000};
+static const char *const points_values[POINTS_STEPS] = {"OFF", "50", "60", "100", "150", "200", "300", "500", "1000"};
 static const char *const time_values[TIME_STEPS] = {"OFF", "3 MINUTES", "5 MINUTES", "10 MINUTES", "15 MINUTES", "20 MINUTES",
                                                     "30 MINUTES"};
 static int step_of(const int *steps, int n, int v) { for (int i = 0; i < n; i++) if (steps[i] == v) return i; return 0; }
@@ -2454,6 +2465,8 @@ static struct {
     int lag_wait;                   /* (host) Laggy players: 0 PLAY ON (the host decides a late player's steps at once), 1 WAIT
                                      * (the match waits for them, as before: net/session.c host_fill off); the host's machine
                                      * alone uses it */
+    int coop_ranked;                /* (host) Co-op Tournament and Survival: Ranked (their runs to the website's stats), off by
+                                     * default (the user's 2026-11-28: the host opts in; off, the lobby's corner says nothing) */
 } net_server = {"", 0, NET_GAME_CHALLENGE, 8, 15, 1, 0, 1, 1, 0, 0, 0, 0, 0, NULL, ""};
 static char net_join_where[64], net_join_password[LOBBY_PASSWORD]; /* a private server's join: where, the password typed */
 static char net_last_join[64];        /* the address last joined (a refusal for its password: typed, then again) */
@@ -2519,6 +2532,7 @@ typedef struct {
     char addr[48];                  /* a real server (LAN): where, its port (else a sample) */
     int port, other_build;
     char region[3];                 /* the host's continent (lobby_region: "NA" .. "OC"; "" unknown) */
+    int ranked;                     /* (v1.1.0) 1 Ranked, 2 Unranked, 0 not said */
 } NetServer;
 void netplay_lan_search(void);                            /* net/game_tm2.c: the LAN browser's question */
 int netplay_lan_results(LobbyListing *out, int max);      /* the servers that answered */
@@ -2568,7 +2582,7 @@ static char net_text[4][48];        /* rows' values */
 static const char *const net_text_ptr[2] = {net_text[0], net_text[2]};
 static const char *const net_blank[1] = {""};
 enum { NS_MAX_PLAYERS, NS_BOTS, NS_REPLACE, NS_VISIBILITY, NS_VOICE, NS_TOUR_DIFFICULTY, NS_FIXED_CPUS, NS_TEAM_MODE, NS_KILL_CAM,
-       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS, NS_LAG };
+       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS, NS_LAG, NS_COOP_RANKED };
 int ui_net_lag_wait(void); /* (net/game_tm2.c: the host's Laggy players) */
 /* A Challenge Match's slots (the user's, 2026-11-11): Slots (2-16) = Human only + CPU only + CPU / Open, always. As the
  * server has them: CPU only = fixed_cpus, CPU / Open = bots (a player joining takes one, Human only first), the players'
@@ -2648,6 +2662,7 @@ static int get_net_server(int a)
     case NS_TEAM_MODE: return net_server.team_mode;
     case NS_KILL_CAM: return vp_value(VP_FINAL_KILL_CAM) & 3; /* (the host's own Vanilla Plus setting: one for everyone) */
     case NS_LAG: return net_server.lag_wait;
+    case NS_COOP_RANKED: return net_server.coop_ranked;
     case NS_TOUR_LOAD: return net_tour_slot;
     case NS_TOUR_MODE: return net_tour_custom ? 2 : net_tour_loading;
     case NS_SLOTS: { int x[3]; net_slots_get(x); return x[0] + x[1] + x[2] - 2; }
@@ -2682,6 +2697,7 @@ static void set_net_server(int a, int v)
     case NS_TEAM_MODE: net_server.team_mode = v; break;
     case NS_KILL_CAM: vp_set(VP_FINAL_KILL_CAM, v); changed |= SAVE_VPLUS; break;
     case NS_LAG: net_server.lag_wait = v; break;
+    case NS_COOP_RANKED: net_server.coop_ranked = v; break;
     case NS_TOUR_LOAD: /* (a save: its difficulty too) */
         net_tour_slot = v;
         if (net_tour_save_loaded()) net_server.tour_difficulty = net_tour_save_loaded()->difficulty % 3;
@@ -2825,7 +2841,7 @@ static void net_named(int kind, const char *text) /* the name grid's: 4 a chat l
         fprintf(stderr, "network: the server's password %s\n", text[0] ? "set" : "cleared");
         return;
     }
-    if (kind == 8) { /* the master servers (Online Services): kept in tm2pc.ini, used from now on */
+    if (kind == 8) { /* the master servers (Online Settings): kept in tm2pc.ini, used from now on */
         void netplay_masters_changed(void);
         snprintf(settings_masters, sizeof settings_masters, "%s", text);
         settings_save_section("network");
@@ -2898,6 +2914,8 @@ typedef struct {
     int tour_level;                             /* Co-op Tournament: the level it starts at (a saved one's; 0 or 1: level 1) */
     int tour_custom;                            /* Co-op Tournament: a custom one (vt, vt_arena, vt_enemies its stages) */
     int lag_wait;                               /* the host's Laggy players (0 PLAY ON, 1 WAIT): the lobby shows it */
+    int visibility;                             /* the host's Public (0) or Private (1): a private server is Unranked */
+    int coop_ranked;                            /* the host's Ranked for Co-op Tournament and Survival */
 } NetSettings;
 _Static_assert(sizeof(NetSettings) <= LOBBY_SETTINGS_MAX, "the settings sent fit the lobby's");
 /* the playlist's vote, over the match's end (net_vote_overlay): the host's round, its cards, the winner; every player
@@ -2956,6 +2974,96 @@ static int net_driver_ok(int car)
     int game = lobby_is_host(l) ? net_server.game : ns ? ns->game : -1;
     return !gt || game != NET_GAME_CHALLENGE || battle_driver_allowed(gt, car);
 }
+/* v1.1.0's online stats: the server's rules as the next match will have them, for ranked_judge (net/ranked.h), from the
+ * settings the host sends (the host's own view holds them too, so every machine judges the same). 0: none yet */
+static int net_ranked_rules(RankedRules *r)
+{
+    Lobby *l = netplay_lobby();
+    if (!l) return 0;
+    const LobbyView *v = lobby_view(l);
+    if (v->settings_len != (int)sizeof(NetSettings)) return 0;
+    const NetSettings *ns = (const NetSettings *)v->settings;
+    const GameType *t = &ns->type;
+    memset(r, 0, sizeof *r);
+    r->kind = ns->game == NET_GAME_TOURNAMENT ? RK_COOP : ns->game == NET_GAME_SURVIVAL ? RK_SURVIVAL
+              : ns->game == NET_GAME_VERSUS ? RK_VERSUS : RK_CHALLENGE;
+    r->mode = ns->game == NET_GAME_VERSUS ? RK_MODE_LAST_CAR : (uint8_t)t->mode; /* (Versus: Last Car Standing stages) */
+    int humans = 0;
+    for (int k = 0; k < SES_MAX_NODES; k++) /* (a machine of spectators only: not in the match) */
+        if (v->m[k].present && v->m[k].count && !lobby_node_watches(&v->m[k], k, lobby_host_node(l)))
+            humans += v->m[k].count, r->machines++;
+    if (ns->game == NET_GAME_CHALLENGE || ns->game == NET_GAME_VERSUS) { /* the computer cars: CPU only, then CPU / Open
+                                                                         * in the room the players leave (as net_launch) */
+        int fixed = ns->game == NET_GAME_VERSUS ? (ns->vt_enemies[0] < 0 ? 0 : ns->vt_enemies[0]) : ns->fixed_cpus;
+        int room = ns->max_players < 16 - fixed ? ns->max_players : 16 - fixed, fill = room - humans;
+        r->cpus = (uint8_t)(fixed + (fill < 0 ? 0 : fill > ns->bots ? ns->bots : fill));
+    }
+    for (int i = 0; i < lobby_mods_count(); i++) r->mod_cars |= lobby_mods_get(i)->kind == MOD_CHARACTER;
+    r->mod_arena = ns->match.arena >= ARENA_MOD_BASE;
+    r->private_server = ns->visibility != 0;
+    r->coop_ranked = (uint8_t)(ns->coop_ranked != 0);
+    static int test_net = -1; /* tests: TM2PC_TEST_RANKED_NET=1 judges a LAN test server as an internet one */
+    if (test_net < 0) test_net = getenv("TM2PC_TEST_RANKED_NET") != NULL;
+    r->lan = (uint8_t)(net_lan && !test_net);
+    r->weapons = (uint8_t)t->weapons;
+    for (int w = 0; w < 7; w++) r->ammo[w] = (uint8_t)t->ammo[w], r->refill_any |= t->refill[w] != 0;
+    r->infinite = (uint8_t)t->infinite;
+    r->roulette = (uint8_t)(t->roulette != 0);
+    r->energy = (uint8_t)t->energy;
+    r->health = (uint8_t)t->health, r->turbo = (uint8_t)t->turbo, r->pickup_respawn = (uint8_t)t->pickup_respawn;
+    r->specials = (uint8_t)t->specials, r->special_recharge = (uint8_t)t->special_recharge;
+    r->special_pickups = (uint8_t)t->special_pickups, r->special_ammo = (uint8_t)t->special_ammo;
+    const MatchSetup *m = &ns->match; /* (the match's own Drivers and arena switches over the game type's: rules_set) */
+    r->hazards = (uint8_t)(m->rules_set ? m->hazards : t->hazards);
+    r->destructibles = (uint8_t)(m->rules_set ? m->destructibles : t->destructibles);
+    r->falloff = (uint8_t)(m->rules_set ? m->falloff : t->falloff);
+    r->drivers = (uint16_t)(m->rules_set ? m->drivers : t->drivers);
+    r->mines = (uint8_t)t->mines;
+    r->teams = (uint8_t)(ns->teams >= 2);
+    r->jugg_health = (uint8_t)(t->jugg_health > 255 ? 255 : t->jugg_health), r->jugg_full_heal = (uint8_t)t->jugg_full_heal;
+    r->jugg_weapon = (uint8_t)(t->jugg_weapon > 255 ? 255 : t->jugg_weapon), r->jugg_ram = (uint8_t)(t->jugg_ram > 255 ? 255 : t->jugg_ram);
+    r->jugg_infinite = (uint8_t)t->jugg_infinite, r->jugg_force = (uint8_t)t->jugg_force, r->jugg_invisible = (uint8_t)t->jugg_invisible;
+    GameType d;
+    battle_type_defaults(&d, t->mode);
+    r->mode_custom = t->hunted_count != d.hunted_count || t->hunted_attack != d.hunted_attack || t->hunted_teams != d.hunted_teams ||
+                     t->koth_move != d.koth_move || t->koth_hills != d.koth_hills || t->koth_spots != d.koth_spots;
+    return 1;
+}
+static void net_scramble_teams(Lobby *l); /* (below) */
+/* the lobby's line: RANKED (Co-op and Survival: their records, the host's Ranked on), RANKED: <ITS TABLE>, UNRANKED:
+ * <WHY>, or nothing (Co-op or Survival with Ranked off) */
+static void net_ranked_line(char *out, size_t n)
+{
+    RankedRules r;
+    if (!net_ranked_rules(&r)) { out[0] = 0; return; }
+    RankedVerdict v = ranked_judge(&r);
+    { /* tests: TM2PC_TEST_SCRAMBLE=N, the host presses Scramble teams once N machines are in */
+        static int done;
+        const char *e = getenv("TM2PC_TEST_SCRAMBLE");
+        if (e && !done && lobby_is_host(netplay_lobby()) && r.machines >= atoi(e)) { done = 1; net_scramble_teams(netplay_lobby()); }
+    }
+    static const char *const tables[] = {"", "RANKED", "RANKED: JUGGERNAUT", "RANKED: HUNTED", "RANKED: KING OF THE HILL",
+                                         "RANKED"};
+    if (v.table == RANK_NONE && !v.why) out[0] = 0; /* (Co-op or Survival with the host's Ranked off: nothing to say) */
+    else if (v.table == RANK_NONE) snprintf(out, n, "UNRANKED: %s", v.why);
+    else snprintf(out, n, "%s", tables[v.table]);
+    if (lobby_is_host(netplay_lobby())) { /* (the server browser's, in the listing: its rules, as if enough machines had
+                                           * joined; a new server's host alone is not Unranked for it) */
+        RankedRules r2 = r;
+        int need = r2.kind == RK_COOP || r2.kind == RK_SURVIVAL ? 2 : 3;
+        if (r2.machines < need) r2.machines = (uint8_t)need;
+        RankedVerdict v2 = ranked_judge(&r2);
+        lobby_set_ranked(netplay_lobby(), v2.table != RANK_NONE ? 1 : v2.why ? 2 : 0);
+    }
+    static char said[64]; /* (the log: each change, with the tags) */
+    if (strcmp(said, out)) {
+        snprintf(said, sizeof said, "%s", out);
+        char tags[256] = "";
+        for (int b = 0; b < 15; b++)
+            if (v.tags >> b & 1) snprintf(tags + strlen(tags), sizeof tags - strlen(tags), "%s%s", tags[0] ? ", " : "", ranked_tag_names[b]);
+        fprintf(stderr, "stats: %s (%d machines, %d computer cars)%s%s\n", out, r.machines, r.cpus, tags[0] ? "; tags: " : "", tags);
+    }
+}
 static void net_send_settings(void) /* (host) the game as it is now */
 {
     Lobby *l = netplay_lobby();
@@ -2985,6 +3093,8 @@ static void net_send_settings(void) /* (host) the game as it is now */
     s.voice = net_server.voice;
     s.kill_cam = 1 + (vp_value(VP_FINAL_KILL_CAM) & 3);
     s.lag_wait = net_server.lag_wait;
+    s.visibility = net_server.visibility;
+    s.coop_ranked = net_server.coop_ranked;
     s.tour_level = net_tour_load_level();
     s.countdown = net_countdown;
     s.story_n = net_story_n;
@@ -3487,10 +3597,12 @@ static int net_browser_tick(void)
         snprintf(s->region, sizeof s->region, "%s", found[i].region);
         s->other_build = !found[i].same_build;
         s->locked = found[i].locked;
-        fprintf(stderr, "network: %s server \"%s\" at %s:%d (%d of %d players, %d ms, %d mods%s%s%s%s)\n", net_lan ? "LAN" : "online",
+        s->ranked = found[i].ranked;
+        fprintf(stderr, "network: %s server \"%s\" at %s:%d (%d of %d players, %d ms, %d mods%s%s%s%s%s)\n", net_lan ? "LAN" : "online",
                 s->name, s->addr, s->port,
                 s->players, s->max, s->ping, s->mods, s->mods ? ": " : "", s->mods ? s->mod_names : "",
-                s->other_build ? ", another build" : "", s->locked ? ", private" : "");
+                s->other_build ? ", another build" : "", s->locked ? ", private" : "",
+                s->ranked == 1 ? ", ranked" : s->ranked == 2 ? ", unranked" : "");
         out = NET_REBUILD;
     }
     return out;
@@ -3532,7 +3644,8 @@ static void net_browser_rows(void)
             if (!f->online || !f->where || f->port != s->port || strcmp(f->addr, s->addr)) continue;
             if (npals++ < 2) snprintf(pals + strlen(pals), sizeof pals - strlen(pals), "%s%s", npals > 1 ? ", " : "", f->name);
         }
-        snprintf(text[i], sizeof text[i], "%d/%d%s", s->players, s->max, s->locked ? " LOCKED" : npals ? " FRIENDS" : "");
+        snprintf(text[i], sizeof text[i], "%d/%d%s", s->players, s->max, s->locked ? " LOCKED" : npals ? " FRIENDS" :
+                 s->ranked == 1 ? " RANKED" : "");
         snprintf(desc[i], sizeof desc[i], "%s on %s. Host %s, %d ms%s.%s%s%s", net_game_values[s->game],
                  s->arena ? arena_name(s->arena) : "random arenas", s->host, s->ping, s->mods ? ", with mods" : "",
                  npals ? " Friends here: " : "", pals, npals > 2 ? "..." : "");
@@ -3646,6 +3759,9 @@ static void net_host_rows(void)
     static const char *const lag_values[2] = {"PLAY ON", "WAIT"};
     add_choice("Laggy players", "PLAY ON: the match never stops for a lagging player; their car keeps its last move. WAIT: the "
                "match pauses until they catch up.", get_net_server, set_net_server, NS_LAG, lag_values, 2);
+    if (net_server.game == NET_GAME_TOURNAMENT || net_server.game == NET_GAME_SURVIVAL)
+        add_choice("Ranked", "On: the runs count on the website's online stats (2 or more machines, a public internet server). "
+                   "Off: not recorded.", get_net_server, set_net_server, NS_COOP_RANKED, onoff_values, 2);
     static const char *const team_mode_values[2] = {"PLAYERS CHOOSE", "AUTO-BALANCE"};
     add(ROW_HEADER, "Slots", NULL);
     const char *coop = "Co-op Tournament and Survival: the game's own computer cars.";
@@ -3659,6 +3775,11 @@ static void net_host_rows(void)
     add_choice("Teams", net_server.game == NET_GAME_CHALLENGE ? "Team games: the players pick their team, or the server balances them."
                : "Teams: Challenge Match only.", get_net_server, set_net_server, NS_TEAM_MODE, team_mode_values, 2)->locked =
         net_server.game != NET_GAME_CHALLENGE;
+    if (net_in_server && net_server.host && net_server.game == NET_GAME_CHALLENGE && net_teams() >= 2) {
+        add_page("Scramble teams", PAGE_ACTION, "The same number of teams, the players shuffled across them as evenly as they go: "
+                 "new teammates, the same setup.");
+        rows[row_count - 1].act = ACT_NET_SCRAMBLE;
+    }
     add_page(net_in_server ? "Back to server" : "Create server", PAGE_ACTION, "With these settings.");
     rows[row_count - 1].act = ACT_NET_CREATE;
     rows[row_count - 1].arg = net_server.game;
@@ -3708,6 +3829,36 @@ static void net_balance_teams(Lobby *l)
             lobby_set_team(l, n, i, best);
             fprintf(stderr, "network: %s on team %d\n", v->m[n].p[i].name, best + 1);
         }
+}
+/* (host) Scramble teams (the user's 2026-11-29): the same number of teams, the players (not a split screen's spectators)
+ * dealt out at random as evenly as they go; a deal like the one before is dealt again (a few times), so the teams change */
+static void net_scramble_teams(Lobby *l)
+{
+    int teams = net_teams();
+    if (teams < 2) return;
+    const LobbyView *v = lobby_view(l);
+    int node[32], idx[32], before[32], n = 0;
+    for (int nd = 0; nd < SES_MAX_NODES; nd++)
+        for (int i = 0; v->m[nd].present && i < v->m[nd].count && n < 32; i++)
+            if (!lobby_player_spectates(&v->m[nd], i)) node[n] = nd, idx[n] = i, before[n] = v->m[nd].p[i].team, n++;
+    if (n < 2) return;
+    int order[32], team[32];
+    for (int tries = 0; tries < 8; tries++) {
+        for (int k = 0; k < n; k++) order[k] = k;
+        for (int k = n - 1; k > 0; k--) { int j = (int)SDL_rand(k + 1), t = order[k]; order[k] = order[j]; order[j] = t; }
+        int base = (int)SDL_rand(teams); /* (which team gets the odd player: not always red) */
+        for (int k = 0; k < n; k++) team[order[k]] = (base + k) % teams;
+        int same = 1; /* (the same split as before, the teams' colors aside: dealt again) */
+        for (int a = 0; a < n && same; a++)
+            for (int b = a + 1; b < n && same; b++) same = (team[a] == team[b]) == (before[a] == before[b]);
+        if (!same) break;
+    }
+    for (int k = 0; k < n; k++) {
+        if (node[k] == 0) battle_match()->player_team[idx[k] & 3] = team[k]; /* (the host's own: its match) */
+        lobby_set_team(l, node[k], idx[k], team[k]);
+        fprintf(stderr, "network: %s on team %d (scrambled)\n", v->m[node[k]].p[idx[k]].name, team[k] + 1);
+    }
+    net_chat_add("SERVER", "Teams scrambled.");
 }
 static int net_room(void) /* the players' room: the co-op games 4; else the most players, less the fixed computer cars */
 {
@@ -4307,6 +4458,7 @@ static int net_action(int act, int arg)
                     net_server.game = atoi(getenv("TM2PC_NET_GAME"));
                     if (net_server.game != NET_GAME_CHALLENGE && net_server.max_players > 4) net_server.max_players = 4;
                     if (getenv("TM2PC_NET_TOUR_CUSTOM")) net_tour_custom = 1; /* (tests: a custom co-op tournament) */
+                    if (getenv("TM2PC_NET_COOP_RANKED")) net_server.coop_ranked = 1; /* (tests: the host's Ranked on) */
                 }
                 if (getenv("TM2PC_NET_PLAYLIST")) { /* tests: a playlist of N: the server's match on arenas 1..N */
                     net_pl.n = atoi(getenv("TM2PC_NET_PLAYLIST"));
@@ -4359,6 +4511,9 @@ static int net_action(int act, int arg)
         if (arg >= 0 && arg < 4 && netplay_lobby()) net_car[arg] = net_skin[arg] = -1; /* (a server's lobby: sent) */
         fprintf(stderr, "lobby: player %d's car random\n", arg + 1);
         return NET_BACK;
+    case ACT_NET_SCRAMBLE: /* (host) the players shuffled across the teams (net_scramble_teams) */
+        if (netplay_lobby() && !netplay_in_match()) net_scramble_teams(netplay_lobby());
+        return NET_BACK;
     case ACT_NET_MAKE_HOST: { /* the server to that machine: every machine told, then this one leaves and joins it again
                                * (net_sync, lobby_handover_ready); the others carry on as after a host leaving */
         int who = arg >= 0 && arg < net_remote_n ? arg : 0;
@@ -4387,7 +4542,7 @@ static int net_action(int act, int arg)
     case ACT_NET_BACK:
         net_pl_edit_end();
         return NET_BACK;
-    case ACT_NET_MODS_GET: /* the server's mods: download them (up to the limit in Online Services) */
+    case ACT_NET_MODS_GET: /* the server's mods: download them (up to the limit in Online Settings) */
         lobby_mods_download(settings_mod_download_mb > 0 ? settings_mod_download_mb * 1048576L : 0);
         return NET_REBUILD;
     case ACT_NET_LEAVE:
@@ -4610,7 +4765,7 @@ static void build(PageId page)
         if (from_title)
             add_page("Movies", PAGE_MOVIE_LIST, "The intro, every ending you have earned, and the credits.");
         add_page("Stats", PAGE_STATS, "Every profile's counts: kills, deaths, wins and more.");
-        add_page("Online Services", PAGE_ONLINE, "Your player ID (your friend code), and the master servers online play uses.");
+        add_page("Online Settings", PAGE_ONLINE, "Your player ID (your friend code), and the master servers online play uses.");
         if (*settings_pc_version()) add_page("Game discs", PAGE_DISCS, "The discs the menu pictures are made from: choose them again (the game restarts into its setup).");
         else add_page("Game discs", PAGE_DISCS, "Recommended: add the 1997 PC version (its disc image or folder) for menu pictures twice as sharp. The game restarts into its setup.");
         rows[row_count - 1].text = *settings_pc_version() ? "PS1 + PC" : "PS1 ONLY";
@@ -4701,6 +4856,14 @@ static void build(PageId page)
         rows[row_count - 1].arg = 1;
         break;
     case PAGE_NET_MODE:
+        { /* (the internet's first page, a profile not asked yet: the website stats' question, once a run at most) */
+            static int asked;
+            if (!net_lan && !asked && profile_signed_in() && profile_stats_name() < 0 &&
+                !(getenv("TM2PC_NO_STATS_ASK") && *getenv("TM2PC_NO_STATS_ASK"))) { /* (tests skip it: compare_builds) */
+                asked = 1;
+                ui_stats_ask();
+            }
+        }
         add_page("Join Server", PAGE_NET_BROWSER, net_lan ? "The servers on this network." : "Find a server to play on.");
         add_page("Host Server", PAGE_NET_HOST, "Make a server: its game, its rules, then wait for players.");
         add_page("Join by address", PAGE_ACTION, "Type a server's address (its IP, and :port if not the usual 27520).");
@@ -4715,7 +4878,7 @@ static void build(PageId page)
     case PAGE_FRIENDS:
         friends_rows();
         break;
-    case PAGE_ONLINE: { /* Online Services: your player ID, the master servers */
+    case PAGE_ONLINE: { /* Online Settings: your player ID, the master servers */
         static char code[12], list_text[24], list_desc[600];
         uint8_t id[MASTER_ID_BYTES], secret[MASTER_SECRET_BYTES];
         add(ROW_HEADER, "Your player ID", NULL);
@@ -4726,6 +4889,12 @@ static void build(PageId page)
             add_page("Copy it", PAGE_ACTION, "To the clipboard: paste it to a friend.");
             rows[row_count - 1].act = ACT_ONLINE_COPY_ID;
         } else add_locked("Player ID", "Sign in with a profile: the ID is your profile's.", "-");
+        if (profile_signed_in()) {
+            add(ROW_HEADER, "Website stats", NULL);
+            add_choice("Show my username", "On: your profile's name shows on the OpenTM2 Stats website and its leaderboards. "
+                       "Off: an alias instead, such as PLAYER 7F3A. Your numbers count either way. Players you meet may still "
+                       "guess an alias.", get_stats_name, set_stats_name, 0, onoff_values, 2);
+        }
         add(ROW_HEADER, "Server discovery", NULL);
         int custom = settings_masters[0] != 0;
         char a[8][48];
@@ -7432,6 +7601,7 @@ static void draw_server_browser(const View *v, int sel)
         if (hl->game != NET_GAME_TOURNAMENT) /* (a co-op tournament's arenas are its levels, in order: no one arena) */
             snprintf(l[nl++], sizeof l[0], "ARENA: %s", hl->arena ? arena_name(hl->arena) : "RANDOM");
         snprintf(l[nl++], sizeof l[0], "PLAYERS: %d OF %d%s", hl->players, hl->max, hl->locked ? ", PASSWORD" : "");
+        if (hl->ranked) snprintf(l[nl++], sizeof l[0], "%s", hl->ranked == 1 ? "RANKED" : "UNRANKED"); /* (v1.1.0's stats) */
         static const char *const regions[][2] = {{"NA", "NORTH AMERICA"}, {"SA", "SOUTH AMERICA"}, {"EU", "EUROPE"},
                                                  {"AF", "AFRICA"}, {"AS", "ASIA"}, {"OC", "OCEANIA"}};
         const char *rn = NULL;
@@ -7799,7 +7969,11 @@ static void draw_lobby_screen(const View *v, int sel, int online)
         char up[48];
         snprintf(up, sizeof up, "%s", net_server.name);
         upper(up);
-        snprintf(s, sizeof s, "%s   %s", up, net_lan ? "LAN" : "ONLINE");
+        char rk[64]; /* v1.1.0's stats: RANKED, UNRANKED or ONLINE STATS beside the server's name (the user's 2026-11-28: the
+                      * orange line up top); the why (or the table) under the card */
+        net_ranked_line(rk, sizeof rk);
+        const char *word = !rk[0] ? "" : !strncmp(rk, "UNRANKED", 8) ? "   UNRANKED" : "   RANKED";
+        snprintf(s, sizeof s, "%s   %s%s", up, net_lan ? "LAN" : "ONLINE", word);
         lettering();
         text_draw(v->c, s, X(v, 620 + e) - text_width(s, S(v, 11)), Y(v, 16), S(v, 11), COPPER);
         plain_text();
@@ -7883,6 +8057,10 @@ static void draw_lobby_screen(const View *v, int sel, int online)
         nl++;
     }
     if (online) snprintf(head[nh++], sizeof head[0], "PLAYERS: %d OF %d", humans, net_room());
+    if (online && nh < 8) { /* v1.1.0's stats: why the next match doesn't count, or its own table (plain RANKED: only up top) */
+        net_ranked_line(head[nh], sizeof head[0]);
+        if (head[nh][0] && strcmp(head[nh], "RANKED")) nh++;
+    }
     if (online && net_server.fixed_cpus && net_server.game == NET_GAME_CHALLENGE) snprintf(head[nh++], sizeof head[0], "COMPUTER CARS: %d", net_server.fixed_cpus);
     int gh = LB_BOTTOM - LB_TOP;
     if (online) { /* (the settings' room (the user's): the card, beside it, the rules under it in two columns of 7; the gap to
@@ -9456,7 +9634,7 @@ static int run(PageId start)
                     scroll = 0;
                 } else if ((r->act >= ACT_NET_MODE && r->act <= ACT_NET_BACK) ||
                            (r->act >= ACT_FRIEND_ADD && r->act <= ACT_NET_PASSWORD)) { /* Network Play's menus (and Friends,
-                    * Online Services and a server's mods, listed after ACT_UPDATE / ACT_SETUP: they never got here before) */
+                    * Online Settings and a server's mods, listed after ACT_UPDATE / ACT_SETUP: they never got here before) */
                     if (r->act == ACT_NET_GAME) net_game_from = (int)page; /* (the game's pages: back to here at the end) */
                     int to = net_action(r->act, r->arg);
                     if (to >= 0) { /* a page opened (its way back: this one, or the one given) */
@@ -11196,6 +11374,8 @@ int vp_versus_boss_driver(void); /* vplus/fixes.c: a Versus Tournament's boss ro
 enum { AW_KILLS, AW_DAMAGE, AW_DEATHS, AWARDS };
 static int versus_aw[AWARDS][2][16];
 static int versus_podium, versus_final_champ = -1, versus_final_champ_ai = -1;
+static int stats_duel_w = -1, stats_duel_b = -1; /* (v1.1.0's stats) the boss round just played: its winner and the boss's
+                                                   * driver, for its report (the next round's boss state is set earlier) */
 static char versus_final_title[64];
 static int podium_place_kind[3], podium_place_index[3]; /* each place's contestant (kind -1: none) */
 static int podium_test_car[16] = {-1, -1, -1};         /* tests: TM2PC_TEST_PODIUM_CARS=1st,2nd,3rd (car numbers); more: the
@@ -11425,6 +11605,8 @@ static void versus_stage_end(void)
     int last = trun.stage + 1 >= trun.n;
     const TourStage *ts = &battle_tour()->stage[trun.stage % TOUR_STAGES_MAX];
     if (vp_versus_boss_driver() >= 0) { /* the boss round played: +3 for its winner, +10 for the boss */
+        int vp_versus_duel(int *w, int *b); /* vplus/fixes.c */
+        vp_versus_duel(&stats_duel_w, &stats_duel_b); /* (its report: below, at the results) */
         int boss_by = vp_versus_boss_driver(), r = vp_versus_boss_result(), won_by = -1; /* (the driver: before the result
                                                                                           * ends the boss round) */
         for (int h = 0; h < humans; h++) { int place, won; vp_versus_last(h, &place, &won); (void)won; if (place == 1) won_by = h; }
@@ -15564,6 +15746,7 @@ static int net_tour_choose(int level, int kind)
         }
     }
 }
+static void net_record_send(int what, int level, int round, int won, int secs); /* (below: v1.1.0's records) */
 static void tournament_after(CPU *c, uint32_t next, int mode, int level)
 {
     const uint32_t S = SETTINGS_BLOCK;
@@ -15571,6 +15754,7 @@ static void tournament_after(CPU *c, uint32_t next, int mode, int level)
     if (runner_result == RUNNER_LOST && next == TITLE_SCREEN) menu_frame_from(&msg_frame);     /* the battle, before GAME OVER */
     int online = net_tour_on && netplay_in_match();
     int won_now = next == NEXT_LEVEL_SCREEN && runner_result == RUNNER_WON, lost_now = runner_result == RUNNER_LOST && next == TITLE_SCREEN;
+    if (online && won_now && netplay_lobby()) net_record_send(1, level, 0, 1, match_seconds()); /* (v1.1.0: the level's time) */
     if (online && (won_now || lost_now)) { /* online: no saves; player 1 chooses, the others follow */
         int choice = net_tour_choose(level, won_now ? 0 : 1);
         if (choice == TOUR_DEC_CONTINUE) {
@@ -17244,6 +17428,7 @@ static void battle_overlay_off(void)
 extern int input_keys_off, input_pads_off; /* runtime/input.c */
 uint16_t input_pad_buttons_raw(void);
 static int qp_open, qp_sel, qp_drawn;
+static int qp_kind; /* 0 QUIT OPENTM2?; 1 the website stats' question (v1.1.0: the profile's name or an alias, asked once) */
 static bool qp_prev[SDL_SCANCODE_COUNT];
 static uint16_t qp_pad_prev; /* (the controllers too: D-pad / stick, Cross picks, Circle no; Tegu's, no keyboard) */
 void ui_quit_ask(void)
@@ -17254,11 +17439,25 @@ void ui_quit_ask(void)
     const bool *k = SDL_GetKeyboardState(NULL);
     if (k) memcpy(qp_prev, k, sizeof qp_prev); /* (the Escape that opened it, still held, is not an answer) */
     qp_pad_prev = input_pad_buttons_raw(); /* (the button that opened it, still held, is not an answer) */
-    qp_open = 1, qp_sel = 1, qp_drawn = 0;
+    qp_open = 1, qp_sel = 1, qp_drawn = 0, qp_kind = 0;
     input_keys_off = 1;
     input_pads_off = 1;
     menu_sound(1);
     fprintf(stderr, "escape: asking to quit\n");
+}
+/* The first time a signed-in profile goes online (the internet pages): its name on the website's stats, or an alias
+ * (the user's 2026-11-28: off unless the player says; Options > Online Settings changes it later). The same box */
+static void ui_stats_ask(void)
+{
+    if (qp_open) return;
+    load_art();
+    const bool *k = SDL_GetKeyboardState(NULL);
+    if (k) memcpy(qp_prev, k, sizeof qp_prev);
+    qp_pad_prev = input_pad_buttons_raw();
+    qp_open = 1, qp_sel = 1, qp_drawn = 0, qp_kind = 1;
+    input_keys_off = 1;
+    input_pads_off = 1;
+    fprintf(stderr, "stats: asking about the name on the website\n");
 }
 static void qp_close(void)
 {
@@ -17284,6 +17483,19 @@ int ui_quit_frame(void) /* 1: quit now */
     if (pad_hit & B_CROSS) pick = 1;
     if (pad_hit & B_CIRCLE) no = 1;
     if (move) { qp_sel = !qp_sel; qp_drawn = 0; menu_sound(0); }
+    if (qp_kind == 1 && qp_drawn && getenv("TM2PC_TEST_STATS_ANSWER")) { /* tests: the answer, once the box was drawn */
+        yes = !strcmp(getenv("TM2PC_TEST_STATS_ANSWER"), "yes");
+        no = !yes;
+    }
+    if (qp_kind == 1 && (yes || no || pick)) { /* (the stats' question: YES the name, NO an alias; either way answered) */
+        int on = yes || (pick && qp_sel == 0);
+        menu_sound(0);
+        qp_close();
+        profile_set_stats_name(on);
+        netplay_masters_changed();
+        fprintf(stderr, "stats: the name on the website: %s\n", on ? "yes" : "no (an alias)");
+        return 0;
+    }
     if (yes || (pick && qp_sel == 0)) {
         fprintf(stderr, "escape: quit\n");
         return 1;
@@ -17302,16 +17514,26 @@ int ui_quit_frame(void) /* 1: quit now */
     View v = view_fit(&qb);
     static const uint8_t panel[3] = {10, 10, 14}, line[3] = {188, 188, 196};
     /* a small box: the question, then YES and NO side by side (Left / Right), a thin frame all around */
-    float bw = 176, bh = 74, bx = 320 - bw / 2, by = 240 - bh / 2;
+    float bw = qp_kind ? 330 : 176, bh = qp_kind ? 112 : 74, bx = 320 - bw / 2, by = 240 - bh / 2;
     int th = S(&v, 1) > 1 ? S(&v, 1) : 1;
     draw_fill(&qb, X(&v, bx), Y(&v, by), S(&v, bw), S(&v, bh), line, 255);
     draw_fill(&qb, X(&v, bx) + th, Y(&v, by) + th, S(&v, bw) - 2 * th, S(&v, bh) - 2 * th, panel, 255);
     lettering();
     int ts = S(&v, 15), ls = S(&v, 13);
-    const char *title = "QUIT OPENTM2?";
+    /* (the stats' question, the user's words, on two lines; what NO means small under it) */
+    const char *title = qp_kind ? "SHOW YOUR USERNAME ON THE" : "QUIT OPENTM2?";
     text_draw(&qb, title, X(&v, 320) - text_width(title, ts) / 2, text_top_for_center(Y(&v, by + 24), ts), ts, TITLE);
+    if (qp_kind) {
+        const char *t2 = "OPENTM2 STATS WEBSITE?";
+        text_draw(&qb, t2, X(&v, 320) - text_width(t2, ts) / 2, text_top_for_center(Y(&v, by + 42), ts), ts, TITLE);
+        plain_text();
+        int ss = S(&v, 9);
+        const char *sub = "NO: AN ALIAS INSTEAD. CHANGE IT IN ONLINE SETTINGS.";
+        text_draw(&qb, sub, X(&v, 320) - text_width(sub, ss) / 2, text_top_for_center(Y(&v, by + 62), ss), ss, PALE);
+        lettering();
+    }
     static const char *const yn[2] = {"YES", "NO"};
-    int half = text_width("YES", ls) / 2 + S(&v, 9), cy = Y(&v, by + 52); /* (the bar about the word, the same for both) */
+    int half = text_width("YES", ls) / 2 + S(&v, 9), cy = Y(&v, by + (qp_kind ? 90 : 52)); /* (the bar about the word, the same for both) */
     for (int i = 0; i < 2; i++) {
         int cx = X(&v, i ? 320 + 36 : 320 - 36);
         if (qp_sel == i) draw_bar(&v, cx - half, cx + half, cy, ls);
@@ -18030,6 +18252,225 @@ static int match_winner(int result, int mode, char *title, size_t n)
     return team;
 }
 
+/* v1.1.0's stats: a Ranked match's report to the masters (net/master.h REPORT), the same on every machine: the rules
+ * (judged here and again on the master), each player's result and every kill. The machines and computer cars as the
+ * match had them (not the lobby's now: a player may have left). Guests (no online id) and a split screen's spectators
+ * are left out; a guest's kills name no one */
+int vp_survival_seconds(void); /* vplus/fixes.c */
+static int net_match_rules(RankedRules *r) /* the rules as the match has them: its machines and computer cars */
+{
+    const LobbyView *lv = lobby_view(netplay_lobby());
+    if (!net_ranked_rules(r)) return 0;
+    r->machines = 0;
+    for (int n = 0; n < SES_MAX_NODES; n++) {
+        if (lv->start.first[n] == 0xFF || !lv->m[n].count) continue;
+        int plays = 0;
+        for (int i = 0; i < lv->m[n].count; i++) plays |= !lobby_player_spectates(&lv->m[n], i);
+        r->machines += plays;
+    }
+    r->cpus = 0;
+    for (int i = 0; i < match_cars(); i++) r->cpus += match_car(i)->ai >= 0;
+    return 1;
+}
+/* v1.1.0's records (net/master.h RECORD): a Co-op Tournament level won (what 1: its time) or a Survival run over (what 0:
+ * the round reached, won, the run's time), the host's Ranked on, 2-4 machines; the game's own tournament only (not a
+ * custom one). The same on every machine */
+static void net_record_send(int what, int level, int round, int won, int secs)
+{
+    const LobbyView *lv = lobby_view(netplay_lobby());
+    RankedRules r;
+    if (!net_match_rules(&r)) return;
+    RankedVerdict v = ranked_judge(&r);
+    const NetSettings *ns = lv->settings_len == (int)sizeof(NetSettings) ? (const NetSettings *)lv->settings : NULL;
+    if (v.table != RANK_RECORDS || (what == 1 && ns && ns->tour_custom)) {
+        if (v.why) fprintf(stderr, "stats: no record (%s)\n", v.why);
+        return;
+    }
+    uint8_t m[400], *w = m;
+    for (int k = 0; k < 4; k++) *w++ = (uint8_t)(lv->start.seed >> (8 * k));
+    for (int k = 0; k < 3; k++) *w++ = (uint8_t)(lv->starts >> (8 * k));
+    *w++ = (uint8_t)level; /* (the key: the run, and its level) */
+    *w++ = MASTER_REPORT_FORMAT; *w++ = (uint8_t)what;
+    char ver[12] = {0};
+    strncpy(ver, update_current(), sizeof ver);
+    memcpy(w, ver, 12); w += 12;
+    ranked_pack(&r, w); w += MASTER_RULES_BYTES;
+    *w++ = (uint8_t)(ns ? ns->tour_difficulty % 3 : 1);
+    *w++ = (uint8_t)level;
+    char an[24] = {0};
+    strncpy(an, arena_name(what == 1 ? level : mem_r8(&M.cpu, GA(0x8016475Cu) + 24)), sizeof an - 1); /* (the arena played) */
+    memcpy(w, an, 24); w += 24;
+    *w++ = (uint8_t)round; *w++ = (uint8_t)(won != 0);
+    for (int k = 0; k < 4; k++) *w++ = (uint8_t)((uint32_t)secs >> (8 * k));
+    int players = 0;
+    uint8_t *count = w + 1, *ids = w + 2;
+    static const uint8_t none[MASTER_ID_BYTES];
+    *count = 0;
+    for (int n = 0; n < SES_MAX_NODES; n++)
+        for (int i = 0; lv->start.first[n] != 0xFF && i < lv->m[n].count; i++) {
+            if (lobby_player_spectates(&lv->m[n], i)) continue;
+            players++;
+            const uint8_t *oid = lv->m[n].p[i].online_id;
+            if (!memcmp(oid, none, MASTER_ID_BYTES) || *count >= 4) continue;
+            memcpy(ids + *count * MASTER_ID_BYTES, oid, MASTER_ID_BYTES);
+            (*count)++;
+        }
+    *w = (uint8_t)players;
+    w = ids + *count * MASTER_ID_BYTES;
+    int sent = friends_send(MASTER_RECORD, m, (int)(w - m));
+    fprintf(stderr, "stats: %s the record: %s, level %d, round %d%s, %d s, %d players\n", sent ? "sent" : "no masters for",
+            what ? "co-op" : "survival", level, round, won ? " (won)" : "", secs, players);
+}
+/* v1.1.0: a Versus Tournament's end (net/master.h RECORD, what 2), Ranked as its stages: every player with an online id,
+ * the winners (gold: a tie, several) and the car each picked at the start. The same on every machine */
+static void net_versus_send(const int *human_gold, int n)
+{
+    const LobbyView *lv = lobby_view(netplay_lobby());
+    RankedRules r;
+    if (!net_match_rules(&r)) return;
+    RankedVerdict v = ranked_judge(&r);
+    if (v.table != RANK_MAIN || r.kind != RK_VERSUS) { if (v.why) fprintf(stderr, "stats: no Versus win counted (%s)\n", v.why); return; }
+    uint8_t m[400], *w = m;
+    for (int k = 0; k < 4; k++) *w++ = (uint8_t)(lv->start.seed >> (8 * k));
+    for (int k = 0; k < 3; k++) *w++ = (uint8_t)(lv->starts >> (8 * k));
+    *w++ = 0xEE; /* (the key: the tournament's last start, and "its end") */
+    *w++ = MASTER_REPORT_FORMAT; *w++ = 2;
+    char ver[12] = {0};
+    strncpy(ver, update_current(), sizeof ver);
+    memcpy(w, ver, 12); w += 12;
+    ranked_pack(&r, w); w += MASTER_RULES_BYTES;
+    *w++ = 0;                   /* (the difficulty: none) */
+    uint8_t *lvl = w++;         /* (the level byte: the winners' mask, low) */
+    memset(w, 0, 24); w += 24;  /* (the arena: none) */
+    uint8_t *rnd = w++;         /* (the round byte: the winners' mask, high) */
+    *w++ = 0;                   /* (won) */
+    for (int k = 0; k < 4; k++) *w++ = 0; /* (the seconds: none) */
+    uint8_t *players = w, *count = w + 1, *ids = w + 2, cars[16];
+    static const uint8_t none[MASTER_ID_BYTES];
+    unsigned winners = 0;
+    *players = 0, *count = 0;
+    for (int nd = 0; nd < SES_MAX_NODES; nd++)
+        for (int i = 0; lv->start.first[nd] != 0xFF && i < lv->m[nd].count; i++) {
+            if (lobby_player_spectates(&lv->m[nd], i)) continue;
+            int h = lv->start.first[nd] + i;
+            (*players)++;
+            const uint8_t *oid = lv->m[nd].p[i].online_id;
+            if (!memcmp(oid, none, MASTER_ID_BYTES) || *count >= 16) continue;
+            memcpy(ids + *count * MASTER_ID_BYTES, oid, MASTER_ID_BYTES);
+            cars[*count] = (uint8_t)(h < SES_MAX_NODES ? lv->start.car[h] : -1);
+            for (int q = 0; q < n; q++) if (human_gold[q] == h) winners |= 1u << *count;
+            (*count)++;
+        }
+    *lvl = (uint8_t)winners;
+    *rnd = (uint8_t)(winners >> 8);
+    w = ids + *count * MASTER_ID_BYTES;
+    memcpy(w, cars, *count); w += *count;
+    int sent = winners ? friends_send(MASTER_RECORD, m, (int)(w - m)) : 0;
+    fprintf(stderr, "stats: %s the Versus Tournament's end: %d players, winners %04x\n", sent ? "sent" : "not sent", *players, winners);
+}
+static void net_stats_report(int team)
+{
+    const LobbyView *lv = lobby_view(netplay_lobby());
+    RankedRules r;
+    if (!net_match_rules(&r)) return;
+    RankedVerdict v = ranked_judge(&r);
+    if (v.table == RANK_NONE || v.table == RANK_RECORDS) { /* (Co-op and Survival: net_record_send) */
+        if (v.why) fprintf(stderr, "stats: not reported (%s)\n", v.why);
+        return;
+    }
+    if (trun.versus && versus_podium == 2) { fprintf(stderr, "stats: not reported (the podium round)\n"); return; }
+    uint8_t m[1200], *w = m, key[8]; /* (the key: the same on every machine, the match's seed and its number) */
+    for (int k = 0; k < 4; k++) key[k] = (uint8_t)(lv->start.seed >> (8 * k)), key[4 + k] = (uint8_t)(lv->starts >> (8 * k));
+    if (trun.versus) /* (a Versus Tournament's stages and its boss round may share a start: each its own key) */
+        key[7] ^= (uint8_t)((trun.stage + 1) | (stats_duel_b >= 0 ? 0x40 : 0));
+    const MatchKill *mk;
+    int nk = match_kills(&mk), parts = 1 + (nk + MASTER_REPORT_KILLS_PART - 1) / MASTER_REPORT_KILLS_PART;
+    memcpy(w, key, 8); w += 8;
+    *w++ = MASTER_REPORT_FORMAT; *w++ = 0; *w++ = (uint8_t)parts;
+    char ver[12] = {0};
+    strncpy(ver, update_current(), sizeof ver);
+    memcpy(w, ver, 12); w += 12;
+    ranked_pack(&r, w); w += MASTER_RULES_BYTES;
+    int arena = battle_match()->arena;
+    uint64_t fp = 0;
+    if (arena >= ARENA_MOD_BASE) {
+        int idx[ARENA_MODS_MAX], n = mod_arenas(idx), k = arena - ARENA_MOD_BASE;
+        if (k >= 0 && k < n) fp = mods_get(idx[k])->fingerprint;
+    }
+    *w++ = mem_r8(&M.cpu, GA(0x8016475Cu) + 24); /* (the level played: a random arena's pick) */
+    *w++ = (uint8_t)arena;
+    for (int k = 0; k < 8; k++) *w++ = (uint8_t)(fp >> (8 * k));
+    { /* the arena's name (24 bytes, 0-padded): the one played (a random arena: the level loaded) */
+        int lvl = mem_r8(&M.cpu, GA(0x8016475Cu) + 24), shown = arena ? arena : lvl;
+        char an[24] = {0};
+        strncpy(an, arena_name(shown), sizeof an - 1);
+        memcpy(w, an, 24); w += 24;
+    }
+    int secs = nk ? mk[nk - 1].secs : 0;
+    *w++ = (uint8_t)secs; *w++ = (uint8_t)(secs >> 8);
+    *w++ = (uint8_t)(team < 0 ? 0xFF : team);
+    *w++ = (uint8_t)nk; *w++ = (uint8_t)(nk >> 8);
+    uint8_t *count = w++, human_of[MATCH_MAX], rank_of[MATCH_MAX];
+    *count = 0;
+    { /* each car's finishing rank, 1 the best (the results' own order: the last car in, or the most kills) */
+        int order[MATCH_MAX];
+        scoreboard_order(order);
+        for (int i = 0; i < match_cars() && i < MATCH_MAX; i++) rank_of[order[i]] = (uint8_t)(i + 1);
+    }
+    static const uint8_t none[MASTER_ID_BYTES];
+    for (int i = 0; i < match_cars(); i++) {
+        const MatchCar *mc = match_car(i);
+        human_of[i] = mc->ai >= 0 ? 0xFE : 0xFF;
+        if (mc->human < 0 || *count >= 16) continue;
+        const uint8_t *oid = NULL;
+        int node = -1, spect = 0;
+        for (int n = 0; n < SES_MAX_NODES && !oid; n++)
+            if (lv->start.first[n] != 0xFF && mc->human >= lv->start.first[n] && mc->human < lv->start.first[n] + lv->m[n].count) {
+                oid = lv->m[n].p[mc->human - lv->start.first[n]].online_id;
+                node = n, spect = lobby_player_spectates(&lv->m[n], mc->human - lv->start.first[n]);
+            }
+        if (spect) continue;
+        int car = mc->car;
+        if (trun.versus && stats_duel_b >= 0) { /* a Versus boss round: only its two (the others sat it out); the boss's
+                                                 * driver in Dark Tooth (the boss rule) */
+            if (mc->human != stats_duel_w && mc->human != stats_duel_b) continue;
+            if (mc->human == stats_duel_b) car = 14;
+        }
+        human_of[i] = (uint8_t)mc->human;
+        if (!oid || !memcmp(oid, none, MASTER_ID_BYTES)) continue; /* (a guest: no stats) */
+        memcpy(w, oid, MASTER_ID_BYTES); w += MASTER_ID_BYTES;
+        int tm = vp_team_of_human(mc->human);
+        *w++ = (uint8_t)mc->human; *w++ = (uint8_t)node; *w++ = (uint8_t)car; *w++ = (uint8_t)(tm < 0 ? 0xFF : tm);
+        *w++ = rank_of[i];
+        *w++ = (uint8_t)(team >= 0 ? tm == team : results_winner == mc);
+        *w++ = (uint8_t)mc->kills; *w++ = (uint8_t)(mc->kills >> 8);
+        *w++ = (uint8_t)mc->deaths; *w++ = (uint8_t)(mc->deaths >> 8);
+        for (int k = 0; k < 4; k++) *w++ = (uint8_t)((uint32_t)mc->damage >> (8 * k));
+        *w++ = (uint8_t)(mc->lives < 0 ? 0 : mc->lives);
+        (*count)++;
+    }
+    if (*count < 2) { fprintf(stderr, "stats: not reported (fewer than 2 players with an online id)\n"); return; }
+    int sent = friends_send(MASTER_REPORT, m, (int)(w - m));
+    for (int part = 1; part < parts; part++) { /* the kills */
+        int from = (part - 1) * MASTER_REPORT_KILLS_PART, n = nk - from < MASTER_REPORT_KILLS_PART ? nk - from : MASTER_REPORT_KILLS_PART;
+        w = m;
+        memcpy(w, key, 8); w += 8;
+        *w++ = MASTER_REPORT_FORMAT; *w++ = (uint8_t)part; *w++ = (uint8_t)parts;
+        *w++ = (uint8_t)from; *w++ = (uint8_t)(from >> 8); *w++ = (uint8_t)n;
+        for (int k = 0; k < n; k++) {
+            const MatchKill *e = &mk[from + k];
+            *w++ = e->victim < MATCH_MAX ? human_of[e->victim] : 0xFF;
+            *w++ = e->killer < MATCH_MAX ? human_of[e->killer] : 0xFF;
+            *w++ = e->attack; *w++ = (uint8_t)e->secs; *w++ = (uint8_t)(e->secs >> 8);
+        }
+        friends_send(MASTER_REPORT, m, (int)(w - m));
+    }
+    char tags[256] = "";
+    for (int b = 0; b < 15; b++)
+        if (v.tags >> b & 1) snprintf(tags + strlen(tags), sizeof tags - strlen(tags), "%s%s", tags[0] ? ", " : "", ranked_tag_names[b]);
+    fprintf(stderr, "stats: %s report: %d players, %d kills, %d parts, table %d%s%s\n", sent ? "sent the" : "no masters for the",
+            *count, nk, parts, v.table, tags[0] ? "; tags: " : "", tags);
+}
 static int battle_results(int result, int mode)
 {
     static char title[64];
@@ -18127,32 +18568,11 @@ static int battle_results(int result, int mode)
         fprintf(stderr, "challenge match: %s kills %d deaths %d damage %d place %d\n", name, match_car(i)->kills,
                 match_car(i)->deaths, match_car(i)->damage, match_car(i)->place);
     }
-    if (netplay_in_match() && netplay_lobby()) { /* online: the match's result to the masters (the stats: counted once two
-                                                  * machines agree; not with mods: none exist yet, so every match) */
-        const LobbyView *lv = lobby_view(netplay_lobby());
-        FriendResult fr[MASTER_RESULT_PLAYERS];
-        int fn = 0;
-        static const uint8_t none[MASTER_ID_BYTES];
-        for (int i = 0; i < match_cars() && fn < MASTER_RESULT_PLAYERS; i++) {
-            const MatchCar *mc = match_car(i);
-            if (mc->human < 0) continue;
-            const uint8_t *oid = NULL;
-            for (int n = 0; n < SES_MAX_NODES && !oid; n++)
-                if (lv->start.first[n] != 0xFF && mc->human >= lv->start.first[n] && mc->human < lv->start.first[n] + lv->m[n].count)
-                    oid = lv->m[n].p[mc->human - lv->start.first[n]].online_id;
-            if (!oid || !memcmp(oid, none, MASTER_ID_BYTES)) continue; /* (a guest: no stats) */
-            memcpy(fr[fn].id, oid, MASTER_ID_BYTES);
-            fr[fn].car = (uint8_t)mc->car;
-            fr[fn].won = (uint8_t)(results_winner == mc);
-            fr[fn].kills = (uint16_t)mc->kills;
-            fr[fn].deaths = (uint16_t)mc->deaths;
-            fr[fn].damage = (uint32_t)mc->damage;
-            fn++;
-        }
-        uint8_t key[8]; /* (the same on every machine: the match's seed and its number) */
-        for (int k = 0; k < 4; k++) key[k] = (uint8_t)(lv->start.seed >> (8 * k)), key[4 + k] = (uint8_t)(lv->starts >> (8 * k));
-        const int no_mods = 1; /* (the user's: modded games are not counted; Vanilla Plus is) */
-        friends_report(key, no_mods, battle_match()->arena, battle_match_type() ? battle_match_type()->mode : 0, fr, fn);
+    if (netplay_in_match() && netplay_lobby()) { /* online: a Ranked match's report to the masters; Survival's run, a record */
+        if (survival_on) net_record_send(0, 0, result == 3 ? vp_survival_round() : vp_survival_round() - 1, result == 3,
+                                         vp_survival_seconds());
+        else net_stats_report(team);
+        stats_duel_w = stats_duel_b = -1; /* (the boss round's: its report only) */
     }
     if (results_skip) return 0; /* (a custom tournament's stage: counted, no screen) */
     if (trun.versus) { /* a Versus Tournament's stage: the standings a while, then on (no choices: every machine the same) */
@@ -18161,12 +18581,15 @@ static int battle_results(int result, int mode)
             int mn = vs_rows(mr, 32), mst[32], med[32];
             vs_standing_order(mr, mn, mst);
             vs_medals(mr, mn, mst, med);
+            int gold[32], ng = 0;
             for (int q = 0; q < mn; q++) {
                 if (mr[q].human >= 0) stat_add(mr[q].human, STAT_VERSUS_PLAYED, 1);
                 if (mr[q].human >= 0 && med[q])
                     stat_add(mr[q].human, med[q] == 1 ? STAT_VERSUS_GOLD : med[q] == 2 ? STAT_VERSUS_SILVER : STAT_VERSUS_BRONZE, 1);
+                if (mr[q].human >= 0 && med[q] == 1) gold[ng++] = mr[q].human;
             }
             feats_flush();
+            if (netplay_in_match() && netplay_lobby()) net_versus_send(gold, ng); /* (v1.1.0: the website's tournaments won) */
         }
         uint64_t until = SDL_GetTicks() + (versus_final_on() ? VS_FINAL_MS : VS_RESULTS_MS);
         results_no_choices = 1;

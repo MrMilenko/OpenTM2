@@ -3,6 +3,9 @@
  * settings, chat, the match's start, a machine leaving, a kick and the kicked machine refused. Prints each check;
  * exits 1 if one fails. */
 #include "../../src/net/lobby.h"
+/* (lobby.c forwards its port by UPnP: net/upnp.c needs SDL, which these tests leave out; no router here) */
+void upnp_start(uint16_t port) { (void)port; }
+void upnp_stop(void) {}
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
