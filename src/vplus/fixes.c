@@ -3402,6 +3402,23 @@ static int watch_eligible_human(int p, int o) /* player o, for view p's player t
     return o >= 0 && o < CARS_HUMANS_MAX && o != humans_of_slot(p) && (int)mem_r32(&M.cpu, GA(0x80181014u)) > o && !vp_player_out(o) &&
            !mem_r8(&M.cpu, HUMAN_REC(o) + 0x9C);
 }
+/* The chase camera of a player watching, put on the car watched at once (carSetViewMode 7: its position the watched
+ * car's): at each switch (X, O), and when it stayed far from the car watched (cam_watch_check). The user's 2026-11-29:
+ * online the chase camera often stood frozen somewhere; X and O turned it (the sky moved in Holland) but it stayed */
+void vp_watch_view(int i, int enter); /* (below) */
+static void watch_snap(int p, const char *why)
+{
+    if (p < 0 || p > 3 || !wv[p].on || wv[p].free || killcam_replaying) return;
+    extern int rbs_resimulating;
+    if (rbs_resimulating) return;
+    int saved = wv_view;
+    vp_watch_view(p, 1); /* (the game's watched car: this view's, for carSetViewMode's aiGetWatchedCar) */
+    guest_call(GA(0x800E7380u), view_rec(p), 7, 0, 0);
+    vp_watch_view(p, 0);
+    wv_view = saved;
+    static int logged;
+    if (logged++ < 20) fprintf(stderr, "watch: view %d's camera on the car watched again (%s, gv %llu)\n", p, why, (unsigned long long)vp_gv());
+}
 static void watch_step(int p, int dir) /* player p: the next (dir 1) or previous driver in */
 {
     int n = (int)mem_r32(&M.cpu, GA(0x8018101Cu)), cand[CARS_HUMANS_MAX + CARS_MAX], nc = 0, cur, at = -1;
@@ -3413,6 +3430,7 @@ static void watch_step(int p, int dir) /* player p: the next (dir 1) or previous
     int next = at < 0 ? cand[dir > 0 ? 0 : nc - 1] : cand[((at + dir) % nc + nc) % nc];
     if (next >= 100) wv[p].human = next - 100;
     else { wv[p].human = -1; wv[p].ai = next; }
+    watch_snap(p, "the next driver");
     if (getenv("TM2PC_WATCH_DEBUG")) fprintf(stderr, "watch: view %d now %s %d\n", p + 1, next >= 100 ? "player" : "computer car", (next >= 100 ? next - 100 : next) + 1);
 }
 static void watch_begin_view(int i, int h);
@@ -3579,9 +3597,52 @@ static void watch_end_one(int p) /* view p's player back: their own view (view_l
 }
 static void survival_watch_end(void) { for (int p = 0; p < 4; p++) watch_end_one(p); }
 int vp_versus_parked(int h); /* (below, with the Versus Tournament: h parked out of the boss round) */
+static int rbs_resimulating_now(void) { extern int rbs_resimulating; return rbs_resimulating; }
+static void cam_watch_check(void) /* a watching chase camera far from the car watched for a second: on it again */
+{
+    static int far_for[4];
+    static uint64_t next;
+    if (M.vblanks < next) return;
+    next = M.vblanks + 15;
+    for (int v = 0; v < 4; v++) {
+        if (!wv[v].on || wv[v].cinema || wv[v].free) { far_for[v] = 0; continue; }
+        int32_t x, y, z;
+        if (!watched_pos(v, &x, &y, &z, NULL)) { far_for[v] = 0; continue; }
+        int32_t e[3], c[3] = {x, y, z}, d = 0;
+        for (int k = 0; k < 3; k++) {
+            e[k] = -(int32_t)mem_r32(&M.cpu, GA(0x801A51A8u) + 12u * (uint32_t)v + 4u * (uint32_t)k);
+            int32_t a = c[k] - e[k];
+            if (a < 0) a = -a;
+            if (a > d) d = a;
+        }
+        if (d < 2500) { far_for[v] = 0; continue; }
+        if (++far_for[v] < 4) continue; /* (a second: 4 checks) */
+        far_for[v] = 0;
+        watch_snap(v, "far from it");
+    }
+}
 static void watch_frame(void) /* the delayed starts of watching */
 {
     watcher_frame();
+    cam_watch_check();
+    { /* tests: TM2PC_WATCH_TRACE, each second a watching view's eye and its watched car (the chase cam online, frozen) */
+        static int trace = -1;
+        static uint64_t next;
+        if (trace < 0) trace = getenv("TM2PC_WATCH_TRACE") != NULL;
+        if (trace && M.vblanks >= next) {
+            next = M.vblanks + 60;
+            for (int v = 0; v < 4; v++) {
+                if (!wv[v].on) continue;
+                uint32_t r = wv[v].human >= 0 ? HUMAN_REC(wv[v].human) + 0x6FC : AI_REC(wv[v].ai % cars_ai_max()) + 0x73C;
+                int32_t eye[3], car[3];
+                for (int k = 0; k < 3; k++) eye[k] = -(int32_t)mem_r32(&M.cpu, GA(0x801A51A8u) + 12u * (uint32_t)v + 4u * (uint32_t)k),
+                                            car[k] = (int32_t)mem_r32(&M.cpu, r + 4u * (uint32_t)k);
+                fprintf(stderr, "watchtrace: view %d %s %d cinema %d free %d: eye %d %d %d, car %d %d %d, view mode %u (gv %llu)\n", v,
+                        wv[v].human >= 0 ? "player" : "ai", wv[v].human >= 0 ? wv[v].human + 1 : wv[v].ai + 1, wv[v].cinema, wv[v].free,
+                        eye[0], eye[1], eye[2], car[0], car[1], car[2], mem_r32(&M.cpu, view_rec(v) + 0x10C), (unsigned long long)vp_gv());
+            }
+        }
+    }
     if (spectate_at && vp_gv() >= spectate_at) {
         spectate_at = 0;
         if (!spectate_begin()) { /* nobody left to watch meanwhile: the round's end, as the game's */
@@ -3606,6 +3667,10 @@ static void watch_frame(void) /* the delayed starts of watching */
     for (int i = 0; i < CARS_HUMANS_MAX && i < humans; i++) {
         if (!watch_at[i] || vp_gv() < watch_at[i]) continue;
         watch_at[i] = 0;
+        if (getenv("TM2PC_WATCH_TRACE"))
+            fprintf(stderr, "watchtrace: player %d's watch due (gv %llu): out %d, life at %llu, slot %d, on %d, resim %d\n", i + 1,
+                    (unsigned long long)vp_gv(), coop_out[i], (unsigned long long)life[i].at, humans_slot(i),
+                    humans_slot(i) >= 0 && humans_slot(i) < 4 ? wv[humans_slot(i)].on : -1, rbs_resimulating_now());
         if (coop_out[i] || life[i].at) { /* out (2 players), or a respawn to wait for */
             if (humans == 1) { if (life[i].at) spectate_begin(); }
             else if (humans_slot(i) >= 0 && humans_slot(i) < 4 && !wv[humans_slot(i)].on) watch_begin(i);
@@ -7087,6 +7152,9 @@ static int duo_player_out(int i)
      * players out and the computer cars playing on, only the first one out watched; the other view stayed on its wreck
      * and HUD). A match that ends now clears it (the round's start) */
     watch_at[i] = vp_gv() + death_delay;
+    if (getenv("TM2PC_WATCH_TRACE"))
+        fprintf(stderr, "watchtrace: player %d out: watch at %llu (gv %llu, resim %d)\n", i + 1, (unsigned long long)watch_at[i],
+                (unsigned long long)vp_gv(), rbs_resimulating_now());
     return 1;
 }
 /* online (net/game_tm2.c): human h's machine left the match; at the same step on every machine, its car out for good:
