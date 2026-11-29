@@ -1858,11 +1858,18 @@ static int teammates_alive(void)
     return c;
 }
 static int ai_life_pending(int k);
-static int enemies_left(void) /* the other teams' cars alive or coming back */
+static int coop_out[CARS_HUMANS_MAX]; /* (below) */
+static int enemies_left(void) /* the other teams' cars alive or coming back: computer cars, and players (not out) */
 {
     int n = (int)mem_r32(&M.cpu, GA(0x8018101Cu)), c = 0;
     for (int k = 0; k < n && k < cars_ai_max(); k++)
         if (team_of_ai(k) != my_team()) c += ai_alive(k) || ai_life_pending(k);
+    /* the other teams' players too (the user's 2026-11-29: a team match online with no computer cars counted 0 from its
+     * start, "Enemies Toasted!" the whole match; with them, 0 for its first frame). Player 1's team (my_team), the same on
+     * every machine (the count is the game's state, hashed online) */
+    int H = (int)mem_r32(&M.cpu, GA(0x80181014u));
+    for (int i = 0; i < H && i < CARS_HUMANS_MAX; i++)
+        if (team_of_human(i) != my_team() && !coop_out[i]) c += !mem_r8(&M.cpu, HUMAN_REC(i) + 0x9C) || life[i].at != 0;
     return c;
 }
 int vp_dm_team_winner(void);
