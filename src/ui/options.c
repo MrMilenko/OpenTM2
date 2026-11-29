@@ -3023,7 +3023,7 @@ static void net_ranked_line(char *out, size_t n)
     if (strcmp(said, out)) {
         snprintf(said, sizeof said, "%s", out);
         char tags[256] = "";
-        for (int b = 0; b < 14; b++)
+        for (int b = 0; b < 15; b++)
             if (v.tags >> b & 1) snprintf(tags + strlen(tags), sizeof tags - strlen(tags), "%s%s", tags[0] ? ", " : "", ranked_tag_names[b]);
         fprintf(stderr, "stats: %s (%d machines, %d computer cars)%s%s\n", out, r.machines, r.cpus, tags[0] ? "; tags: " : "", tags);
     }

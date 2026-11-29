@@ -24,7 +24,8 @@ enum {
     RT_NO_HEALTH = 1u << 0, RT_NO_TURBO = 1u << 1, RT_NO_FREEZE = 1u << 2, RT_NO_MINES = 1u << 3, /* (bit 4: free) */
     RT_NO_SHIELD = 1u << 5, RT_NO_HAZARDS = 1u << 6, RT_NO_DESTRUCTIBLES = 1u << 7, RT_NO_FALL_DEATHS = 1u << 8,
     RT_MINES_STAY = 1u << 9, RT_LIMITED_CARS = 1u << 10, RT_TEAMS = 1u << 11, RT_MOD_ARENA = 1u << 12,
-    RT_MODE_CUSTOM = 1u << 13 /* Juggernaut's, Hunted's or King of the Hill's own settings changed */
+    RT_MODE_CUSTOM = 1u << 13, /* Juggernaut's, Hunted's or King of the Hill's own settings changed */
+    RT_BOSS_CARS = 1u << 14 /* a player drives Dark Tooth or Minion (set from the match's cars, not the rules) */
 };
 
 /* the rules as they are (raw: the judge decides, here and on the master). Every field is a byte or a mask, as sent. */
@@ -117,8 +118,8 @@ static inline RankedVerdict ranked_judge(const RankedRules *r)
 }
 
 /* the tags' names (the website's and the log's), by bit */
-static const char *const ranked_tag_names[14] = {"no health", "no turbo", "no freeze", "no mines", "",
+static const char *const ranked_tag_names[15] = {"no health", "no turbo", "no freeze", "no mines", "",
     "no shields", "no hazards", "no destructibles", "no fall deaths", "mines stay", "limited cars", "teams",
-    "mod arena", "custom mode"};
+    "mod arena", "custom mode", "boss cars"};
 
 #endif
