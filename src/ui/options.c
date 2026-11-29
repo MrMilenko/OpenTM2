@@ -18169,12 +18169,23 @@ static void net_stats_report(int team)
     *w++ = mem_r8(&M.cpu, GA(0x8016475Cu) + 24); /* (the level played: a random arena's pick) */
     *w++ = (uint8_t)arena;
     for (int k = 0; k < 8; k++) *w++ = (uint8_t)(fp >> (8 * k));
+    { /* the arena's name (24 bytes, 0-padded): the one played (a random arena: the level loaded) */
+        int lvl = mem_r8(&M.cpu, GA(0x8016475Cu) + 24), shown = arena ? arena : lvl;
+        char an[24] = {0};
+        strncpy(an, arena_name(shown), sizeof an - 1);
+        memcpy(w, an, 24); w += 24;
+    }
     int secs = nk ? mk[nk - 1].secs : 0;
     *w++ = (uint8_t)secs; *w++ = (uint8_t)(secs >> 8);
     *w++ = (uint8_t)(team < 0 ? 0xFF : team);
     *w++ = (uint8_t)nk; *w++ = (uint8_t)(nk >> 8);
-    uint8_t *count = w++, human_of[MATCH_MAX];
+    uint8_t *count = w++, human_of[MATCH_MAX], rank_of[MATCH_MAX];
     *count = 0;
+    { /* each car's finishing rank, 1 the best (the results' own order: the last car in, or the most kills) */
+        int order[MATCH_MAX];
+        scoreboard_order(order);
+        for (int i = 0; i < match_cars() && i < MATCH_MAX; i++) rank_of[order[i]] = (uint8_t)(i + 1);
+    }
     static const uint8_t none[MASTER_ID_BYTES];
     for (int i = 0; i < match_cars(); i++) {
         const MatchCar *mc = match_car(i);
@@ -18193,7 +18204,7 @@ static void net_stats_report(int team)
         memcpy(w, oid, MASTER_ID_BYTES); w += MASTER_ID_BYTES;
         int tm = vp_team_of_human(mc->human);
         *w++ = (uint8_t)mc->human; *w++ = (uint8_t)node; *w++ = (uint8_t)mc->car; *w++ = (uint8_t)(tm < 0 ? 0xFF : tm);
-        *w++ = (uint8_t)mc->place;
+        *w++ = rank_of[i];
         *w++ = (uint8_t)(team >= 0 ? tm == team : results_winner == mc);
         *w++ = (uint8_t)mc->kills; *w++ = (uint8_t)(mc->kills >> 8);
         *w++ = (uint8_t)mc->deaths; *w++ = (uint8_t)(mc->deaths >> 8);

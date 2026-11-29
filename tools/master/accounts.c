@@ -21,6 +21,7 @@ typedef struct {
     char srv[16];                     /* the server it is in (where 1: its own address; 2: the host's) */
     uint16_t srv_port;
     int64_t seen;                     /* (on disk) its last ID, Unix time */
+    uint8_t show_name;                /* (on disk) its name on the website's stats (v1.1.0's opt-in; the ID packet's flags) */
     int *friends, nf, *req, nr;       /* friends; requests to it (each the other's index) */
     CarStats *stats;                  /* (once it has some) per car */
 } Player;
@@ -118,6 +119,9 @@ void accounts_load(const char *path, AccountsServerName names)
             if (x < 0 || y < 0) continue;
             if (line[0] == 'F') { add_to(&pl[x].friends, &pl[x].nf, y); add_to(&pl[y].friends, &pl[y].nf, x); friends++; }
             else add_to(&pl[y].req, &pl[y].nr, x); /* (R from to) */
+        } else if (line[0] == 'N' && sscanf(line, "N %16s %u", a, &k) == 2 && unhex(ia, a, MASTER_ID_BYTES)) {
+            int x = find(ia);
+            if (x >= 0) pl[x].show_name = (uint8_t)(k != 0);
         } else if (line[0] == 'G' && sscanf(line, "G %u %u %u %llu", &m1, &k, &d, &dmg) == 4) {
             total.matches = m1, total.kills = k, total.deaths = d, total.damage = dmg;
         } else if (line[0] == 'C' && sscanf(line, "C %u %u %u %u %u %llu", &car, &m1, &w, &k, &d, &dmg) == 6 && car < CARS) {
@@ -190,6 +194,7 @@ static void save(void)
         hex(a, pl[i].id, MASTER_ID_BYTES);
         hex(b, pl[i].secret, MASTER_SECRET_BYTES);
         fprintf(f, "P %s %s %lld %s\n", a, b, (long long)pl[i].seen, pl[i].name);
+        if (pl[i].show_name) fprintf(f, "N %s 1\n", a);
     }
     for (int i = 0; i < pl_n; i++) {
         hex(a, pl[i].id, MASTER_ID_BYTES);
@@ -272,6 +277,11 @@ void accounts_id(NetUdp *u, const uint8_t *d, int n, const char *addr, uint16_t 
     if (p->where == 1) { snprintf(p->srv, sizeof p->srv, "%s", addr); p->srv_port = port; }
     else if (p->where == 2 && n >= (int)(r - d) + MASTER_ADDR_BYTES) master_get_addr(r, p->srv, &p->srv_port);
     else p->where = 0;
+    if (p->where == 2) r += MASTER_ADDR_BYTES;
+    if (n > (int)(r - d)) { /* (v1.1.0: the flags after; older games send none) bit 0: its name on the website's stats */
+        uint8_t show = *r & 1;
+        if (show != p->show_name) { p->show_name = show; dirty = 1; }
+    }
     if (!p->heard) fprintf(stderr, "master: %s is online\n", p->name);
     p->heard = now;
     int64_t t = (int64_t)time(NULL);
@@ -309,6 +319,21 @@ void accounts_friend_answer(const uint8_t *d, int n)
     } else if (how == 0) remove_from(pl[i].req, &pl[i].nr, j);
     else if (how == 2) { remove_from(pl[i].friends, &pl[i].nf, j); remove_from(pl[j].friends, &pl[j].nf, i); }
     dirty = 1;
+}
+
+int accounts_who(const uint8_t *d) { return who(d); }
+int accounts_find(const uint8_t *id) { return find(id); }
+const char *accounts_name(int i) { return i >= 0 && i < pl_n ? pl[i].name : ""; }
+int accounts_show_name(int i) { return i >= 0 && i < pl_n && pl[i].show_name; }
+void accounts_live(uint32_t now, int *online, int *servers, int *in_servers)
+{
+    *online = *servers = *in_servers = 0;
+    for (int i = 0; i < pl_n; i++) {
+        if (!pl[i].heard || now - pl[i].heard > MASTER_EXPIRE_MS) continue;
+        (*online)++;
+        *servers += pl[i].where == 1;
+        *in_servers += pl[i].where == 1 || pl[i].where == 2;
+    }
 }
 
 /* a match's result from one machine: counted once another machine sends the same */

@@ -32,9 +32,10 @@
  * - REPORT (v1.1.0's stats, docs/STATS_FORMAT.md; each machine at a Ranked match's end): id, secret, the match's key (8),
  *   the report's format (1), part, parts; then part 0: the game's version (12 bytes, 0-padded), the rules
  *   (MASTER_RULES_BYTES: net/ranked.h ranked_pack, judged again on the master), the arena played (the game's level), the
- *   match's arena setting, a mod arena's fingerprint (8; 0 none), the match's seconds (16), the winning team (0xFF none),
+ *   match's arena setting, a mod arena's fingerprint (8; 0 none), the arena's name (24, 0-padded), the match's seconds
+ *   (16), the winning team (0xFF none),
  *   the kills' count (16), the players' count, then each player (MASTER_REPORT_PLAYER_BYTES): id, human, machine, car,
- *   team (0xFF none), place, won, kills (16), deaths (16), damage (32), lives left. Parts 1..: kills from index (16),
+ *   team (0xFF none), rank (1 the best: the results' order), won, kills (16), deaths (16), damage (32), lives left. Parts 1..: kills from index (16),
  *   count, each (MASTER_REPORT_KILL_BYTES): victim (a human), killer (a human, 0xFE a computer car, 0xFF none), attack,
  *   seconds (16). Every machine sends the same report; the master counts it once most machines agree. */
 #ifndef TM2_NET_MASTER_H

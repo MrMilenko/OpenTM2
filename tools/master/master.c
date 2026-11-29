@@ -8,6 +8,7 @@
  * MASTER_EXPIRE_MS. The players, friends and stats are written to the data file. */
 #include "master.h"
 #include "accounts.h"
+#include "ranked_stats.h"
 #include "net_udp.h"
 #include <signal.h>
 #include <stdio.h>
@@ -73,7 +74,16 @@ int main(int argc, char **argv)
     if (!u) { fprintf(stderr, "master: port %u taken\n", (unsigned)port); return 1; }
     fprintf(stderr, "master: listening on UDP %u\n", (unsigned)port);
     setvbuf(stderr, NULL, _IONBF, 0);
-    accounts_load(argc > 2 ? argv[2] : "tm2_master.db", listing_name);
+    const char *db = argc > 2 ? argv[2] : "tm2_master.db";
+    accounts_load(db, listing_name);
+    { /* the ranked stats (v1.1.0): their database beside the accounts' */
+        char rdb[1100];
+        snprintf(rdb, sizeof rdb, "%s", db);
+        char *slash = strrchr(rdb, '/'), *bslash = strrchr(rdb, '\\');
+        if (bslash > slash) slash = bslash;
+        snprintf(slash ? slash + 1 : rdb, sizeof rdb - (size_t)(slash ? slash + 1 - rdb : 0), "tm2_ranked.db");
+        ranked_load(rdb);
+    }
     uint8_t buf[4096], out[4096];
     char addr[48];
     uint16_t from_port;
@@ -86,8 +96,9 @@ int main(int argc, char **argv)
             relayed = relayed_bytes = 0;
             told = now_ms();
         }
-        if (stopping) { accounts_flush(); fprintf(stderr, "master: stopped (written)\n"); return 0; }
+        if (stopping) { accounts_flush(); ranked_flush(now_ms()); fprintf(stderr, "master: stopped (written)\n"); return 0; }
         accounts_tick(now_ms());
+        ranked_tick(now_ms());
         if (n <= 0) { nap(); continue; }
         if (n < 2 || buf[0] != MASTER_CHANNEL) continue;
         uint32_t now = now_ms() ? now_ms() : 1;
@@ -150,6 +161,8 @@ int main(int argc, char **argv)
             accounts_friend_answer(buf + 2, n - 2);
         } else if (buf[1] == MASTER_RESULT) {
             accounts_result(buf + 2, n - 2, now);
+        } else if (buf[1] == MASTER_REPORT) { /* (v1.1.0: a Ranked match's report, in parts) */
+            ranked_report(buf + 2, n - 2, now);
         } else if (buf[1] == MASTER_PUNCH && n >= 2 + MASTER_ADDR_BYTES) { /* introduce the asker and its target */
             char to[16];
             uint16_t to_port;

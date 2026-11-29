@@ -9,7 +9,8 @@ REPO = Path(__file__).resolve().parents[3]
 OUT = REPO / 'build' / 'master-deploy'
 shutil.rmtree(OUT, ignore_errors=True)
 OUT.mkdir(parents=True)
-for f in ('tools/master/master.c', 'tools/master/accounts.c', 'tools/master/accounts.h', 'tools/master/deploy/setup.sh', 'tools/master/deploy/Dockerfile', 'tools/master/deploy/compose.yaml', 'tools/master/deploy/relay_check.py',
+for f in ('tools/master/master.c', 'tools/master/accounts.c', 'tools/master/accounts.h', 'tools/master/ranked_stats.c',
+          'tools/master/ranked_stats.h', 'src/net/ranked.h', 'tools/master/deploy/setup.sh', 'tools/master/deploy/Dockerfile', 'tools/master/deploy/compose.yaml', 'tools/master/deploy/relay_check.py',
           'src/net/master.h', 'src/net/net_udp.c', 'src/net/net_udp.h', 'src/net/session.h', 'src/net/rollback.h'):
     data = (REPO / f).read_bytes().replace(b'\r\n', b'\n')  # (Linux line ends: the shell script would not run with CRLF)
     (OUT / Path(f).name).write_bytes(data)

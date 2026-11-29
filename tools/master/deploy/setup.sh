@@ -10,7 +10,7 @@ if ! command -v gcc >/dev/null 2>&1; then
     apt-get update -y
     apt-get install -y gcc
 fi
-gcc -O2 -I. -o /usr/local/bin/tm2_master master.c accounts.c net_udp.c
+gcc -O2 -I. -o /usr/local/bin/tm2_master master.c accounts.c ranked_stats.c net_udp.c -lm
 id tm2master >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin tm2master
 cat > /etc/systemd/system/tm2-master.service <<UNIT
 [Unit]
