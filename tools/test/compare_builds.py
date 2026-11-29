@@ -274,6 +274,7 @@ def dev_ini(video=(), music=()):
     if not any(l.startswith('split') for l in video):  # (not the player's own: the baselines' split, top and bottom)
         video = list(video) + ['split = top_bottom']
     keys = {l.split('=')[0].strip() for l in video}
+    mkeys = {l.split('=')[0].strip().upper() for l in music}  # (the play ini's own [music] lines for these keys left out)
     vplus = [l.strip() for l in os.environ.get('CB_VPLUS', '').split(';') if l.strip()]
     vkeys = {l.split('=')[0].strip() for l in vplus}  # (the play ini's own lines for these keys left out: CB_VPLUS wins)
     lines = []
@@ -289,7 +290,8 @@ def dev_ini(video=(), music=()):
             line = 'name = CBTest'
         elif line.startswith(('player1_controller =', 'player2_controller =')):
             line = line.split('=')[0].rstrip() + ' = auto'
-        if line.split('=')[0].strip() in keys or (section == '[vanilla_plus]' and line.split('=')[0].strip() in vkeys):
+        if line.split('=')[0].strip() in keys or (section == '[vanilla_plus]' and line.split('=')[0].strip() in vkeys) or \
+                (section == '[music]' and line.split('=')[0].strip().upper() in mkeys):
             continue
         lines.append(line)
         if line.strip() == '[video]':

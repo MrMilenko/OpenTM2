@@ -10052,6 +10052,7 @@ int ui_menu_music_keeps(int code, int start) /* fixes.c: the game's soundPlay (s
     return menu_music;
 }
 static int menu_music_custom; /* the menus' loop is Custom Music's "Menu loop" song (the CD music's player), not sound 27 */
+static void set_serial_volume(int32_t v);
 static void menu_loop_start(void)
 {
     if (menu_music) return; /* (one copy: already on) */
@@ -10061,6 +10062,9 @@ static void menu_loop_start(void)
     if (own >= 0 && cd_audio_play_slot(own)) { /* (its own song, looping; else the game's loop) */
         cd_audio_hold(0); /* (the title's song held in the menus: this one plays) */
         menu_music = menu_music_custom = 1;
+        /* at the music's volume: it plays on the CD's (SPU CD volume), which the title, as the game's, sets to 0 as the
+         * menus open (their own loop is on the voices): any Menu loop but Default was silent (-Darkside-'s) */
+        set_serial_volume((int32_t)guest_call(GA(0x800D362Cu), 0, 0, 0, 0));
         fprintf(stderr, "menu music: Custom Music's menu loop\n");
         return;
     }
@@ -10091,6 +10095,10 @@ static void menu_loop_start(void)
 void ui_menu_music_vblank(void)
 {
     static int quiet;
+    if (menu_music && menu_music_custom) { /* (Custom Music's: the CD volume kept at the music's, whatever a menu sets) */
+        int32_t want = clamp_volume((int32_t)guest_call(GA(0x800D362Cu), 0, 0, 0, 0));
+        if ((int32_t)mem_r32(&M.cpu, VOL_SERIAL) != want) set_serial_volume(want);
+    }
     if (!menu_music || menu_music_own || menu_music_custom || !menu_music_samples) { quiet = 0; return; }
     for (int v = 0; v < 48; v++) {
         uint16_t sm = (uint16_t)rc_io_read(&M.cpu, music_voice_reg(v) + 6, 2);
@@ -12442,7 +12450,7 @@ void ui_TitleScreen(CPU *c)
                                                        * voices and cut it) */
         game_boom();
     }
-    set_serial_volume(0);
+    if (!menu_music_custom) set_serial_volume(0); /* (Custom Music's Menu loop: on the CD's, at the music's volume) */
     if (chosen == 1) { /* Network Play */
         net_play(c, 0);
         return;
