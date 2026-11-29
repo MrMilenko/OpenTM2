@@ -2442,6 +2442,47 @@ static void cam_watchdog(void)
                 (int32_t)mem_r32(&M.cpu, rec + 0x1F0));
     }
 }
+/* A player of this machine driving again with their view still on the watched car (view mode 7, record +0x10C): their
+ * own view back (+0x110, the last below 5). The camera under the level online (the user's, 2026-11-29: "spawning, the
+ * camera under the level and stays"): a player out watches (carSetViewMode 7, the record's, rolled back with the state)
+ * while the watch itself (wv[]) is this machine's alone; a respawn run again after a rollback (Tegu's log: "respawn ...
+ * (a re-run)") found the watch already ended, so watch_end_one did nothing and the record's view stayed 7: the camera
+ * followed a watched car that was not there. Each frame, outside a re-run and a kill cam's replay. The view mode is this
+ * machine's (the camera hotkey changes it on one machine only), so no other machine is affected */
+static void cam_mode_fix(void)
+{
+    extern int rbs_resimulating;
+    extern int killcam_replaying;
+    int netplay_watching(void); /* net/game_tm2.c */
+    if (rbs_resimulating || killcam_replaying || netplay_watching()) return;
+    int humans = (int)mem_r32(&M.cpu, GA(0x80181014u));
+    { /* tests: TM2PC_TEST_CAM7=V, at gameplay VBlank V this machine's first player's view put on the watched car (7) with no
+       * watch on: what a respawn run again after a rollback left */
+        static const char *e;
+        static int read, done;
+        if (!read) read = 1, e = getenv("TM2PC_TEST_CAM7");
+        if (e && !done && vp_gv() >= strtoull(e, NULL, 10)) {
+            done = 1;
+            for (int h = 0; h < humans && h < CARS_HUMANS_MAX; h++)
+                if (humans_slot(h) == 0) {
+                    guest_call(GA(0x800E7380u), HUMAN_REC(h), 7, 0, 0);
+                    fprintf(stderr, "test: player %d's view on the watched car (7) at gv %llu\n", h + 1, (unsigned long long)vp_gv());
+                    break;
+                }
+        }
+    }
+    for (int h = 0; h < humans && h < CARS_HUMANS_MAX; h++) {
+        int v = humans_slot(h);
+        if (v < 0 || v > 3 || wv[v].on || coop_out[h] || life[h].at || watch_at[h] || vp_spectator(h)) continue;
+        uint32_t rec = HUMAN_REC(h);
+        if (mem_r8(&M.cpu, rec + 0x9C) || mem_r32(&M.cpu, rec + 0x10C) != 7) continue; /* (destroyed: the wreck's view) */
+        uint32_t last = mem_r32(&M.cpu, rec + 0x110);
+        if (last < 2 || last > 4) last = 2;
+        guest_call(GA(0x800E7380u), rec, last, 0, 0); /* carSetViewMode: their own view again */
+        fprintf(stderr, "camera: player %d (view %d) was still on the watched car's view: their own (%u) again (gv %llu)\n", h + 1, v,
+                last, (unsigned long long)vp_gv());
+    }
+}
 static void respawn_human(int i)
 {
     if (vp_spectator(i)) return; /* (a split screen's spectator: never back) */
@@ -2891,6 +2932,7 @@ void vp_lives_frame(void)
 {
     wreck_debug();
     mine_debug();
+    cam_mode_fix();
     cam_watchdog();
     team_locks_frame();
     spectators_frame();
