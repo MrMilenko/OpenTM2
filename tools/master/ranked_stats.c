@@ -757,21 +757,33 @@ static void write_ranked(uint32_t now)
                 first = 0;
             }
     fprintf(f, "],\n \"leaderboards\": {");
-    int *list = malloc(sizeof(int) * (size_t)(rp_n ? rp_n : 1));
+    int *list = malloc(sizeof(int) * (size_t)(rp_n ? rp_n : 1)), *fresh = malloc(sizeof(int) * (size_t)(rp_n ? rp_n : 1));
     for (int t = 0; t < TABLES; t++) {
-        int n = 0;
-        for (int i = 0; list && i < rp_n; i++) if (rp[i].t[t].matches >= MIN_RANKED) list[n++] = i;
+        /* the ranked (MIN_RANKED matches or more) by rating, the best BOARD; then the newer players (1 or more), by rating,
+         * BOARD more at most: never in the ranked ones' place (the website's "New" rows; the website chat's ask) */
+        int n = 0, nf = 0;
+        for (int i = 0; list && fresh && i < rp_n; i++) {
+            if (rp[i].t[t].matches >= MIN_RANKED) list[n++] = i;
+            else if (rp[i].t[t].matches) fresh[nf++] = i;
+        }
         by_rating_t = t;
         if (n) qsort(list, (size_t)n, sizeof *list, by_rating);
+        if (nf) qsort(fresh, (size_t)nf, sizeof *fresh, by_rating);
+        if (n > BOARD) n = BOARD;
+        for (int k = 0; k < nf && k < BOARD; k++) list[n + k] = fresh[k]; /* (list has room: rp_n) */
+        int ranked = n;
+        n += nf < BOARD ? nf : BOARD;
         fprintf(f, "%s\n  \"%s\": [", t ? "," : "", table_names[t]);
-        for (int k = 0; k < n && k < BOARD; k++) {
+        for (int k = 0; k < n; k++) {
             const RPlayer *p = &rp[list[k]];
             const TStats *s = &p->t[t];
             char key[9], label[64];
             int named;
             player_key(p->id, key);
             player_label(p->id, label, sizeof label, &named);
-            fprintf(f, "%s\n   {\"rank\": %d, \"player\": \"%s\", \"label\": ", k ? "," : "", k + 1, key);
+            fprintf(f, "%s\n   {\"rank\": ", k ? "," : "");
+            if (k < ranked) fprintf(f, "%d", k + 1); else fprintf(f, "null"); /* (a newer player: no rank yet) */
+            fprintf(f, ", \"player\": \"%s\", \"label\": ", key);
             json_str(f, label);
             fprintf(f, ", \"named\": %s, \"rating\": %.1f, \"matches\": %u, \"ffa_wins\": %u, \"team_wins\": %u, \"kills\": %u, \"deaths\": %u, "
                        "\"damage\": %llu}", named ? "true" : "false", shown_rating(s), s->matches, s->ffa_w, s->team_w, s->kills, s->deaths,
@@ -780,6 +792,7 @@ static void write_ranked(uint32_t now)
         fprintf(f, "]");
     }
     free(list);
+    free(fresh);
     fprintf(f, "\n },\n \"records\": {");
     static const char *const diffs[3] = {"easy", "medium", "hard"};
     for (int what = 0; what < 2; what++) { /* each table: its runs, best first */

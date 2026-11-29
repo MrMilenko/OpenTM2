@@ -186,7 +186,10 @@ try:
           len(coop) == 1 and coop[0]['level'] == 1 and coop[0]['difficulty'] == 'hard' and
           [r['time_secs'] for r in coop[0]['runs']] == [250, 300] and coop[0]['runs'][0]['labels'][0] == 'Charlie' and
           coop[0]['runs'][0]['labels'][1].startswith('Player '))
-    check('nothing on the leaderboard before 5 matches', ranked['leaderboards']['main'] == [])
+    lb = ranked['leaderboards']['main']
+    check('the leaderboard: every player with a match, all new (no rank under the minimum), best rating first',
+          len(lb) == 4 and all(e['rank'] is None for e in lb) and lb[0]['label'] == 'Alpha' and
+          [e['rating'] for e in lb] == sorted([e['rating'] for e in lb], reverse=True))
     check('no ids in the files', not any(ids[i].hex() in (WORK / f).read_text() for i in range(5)
                                          for f in ('tm2_ranked.json', 'tm2_players.json')))
     # the database read back: a restart keeps it all
