@@ -2532,6 +2532,7 @@ typedef struct {
     char addr[48];                  /* a real server (LAN): where, its port (else a sample) */
     int port, other_build;
     char region[3];                 /* the host's continent (lobby_region: "NA" .. "OC"; "" unknown) */
+    int ranked;                     /* (v1.1.0) 1 Ranked, 2 Unranked, 0 not said */
 } NetServer;
 void netplay_lan_search(void);                            /* net/game_tm2.c: the LAN browser's question */
 int netplay_lan_results(LobbyListing *out, int max);      /* the servers that answered */
@@ -3040,6 +3041,14 @@ static void net_ranked_line(char *out, size_t n)
     if (v.table == RANK_NONE && !v.why) out[0] = 0; /* (Co-op or Survival with the host's Ranked off: nothing to say) */
     else if (v.table == RANK_NONE) snprintf(out, n, "UNRANKED: %s", v.why);
     else snprintf(out, n, "%s", tables[v.table]);
+    if (lobby_is_host(netplay_lobby())) { /* (the server browser's, in the listing: its rules, as if enough machines had
+                                           * joined; a new server's host alone is not Unranked for it) */
+        RankedRules r2 = r;
+        int need = r2.kind == RK_COOP || r2.kind == RK_SURVIVAL ? 2 : 3;
+        if (r2.machines < need) r2.machines = (uint8_t)need;
+        RankedVerdict v2 = ranked_judge(&r2);
+        lobby_set_ranked(netplay_lobby(), v2.table != RANK_NONE ? 1 : v2.why ? 2 : 0);
+    }
     static char said[64]; /* (the log: each change, with the tags) */
     if (strcmp(said, out)) {
         snprintf(said, sizeof said, "%s", out);
@@ -3582,10 +3591,12 @@ static int net_browser_tick(void)
         snprintf(s->region, sizeof s->region, "%s", found[i].region);
         s->other_build = !found[i].same_build;
         s->locked = found[i].locked;
-        fprintf(stderr, "network: %s server \"%s\" at %s:%d (%d of %d players, %d ms, %d mods%s%s%s%s)\n", net_lan ? "LAN" : "online",
+        s->ranked = found[i].ranked;
+        fprintf(stderr, "network: %s server \"%s\" at %s:%d (%d of %d players, %d ms, %d mods%s%s%s%s%s)\n", net_lan ? "LAN" : "online",
                 s->name, s->addr, s->port,
                 s->players, s->max, s->ping, s->mods, s->mods ? ": " : "", s->mods ? s->mod_names : "",
-                s->other_build ? ", another build" : "", s->locked ? ", private" : "");
+                s->other_build ? ", another build" : "", s->locked ? ", private" : "",
+                s->ranked == 1 ? ", ranked" : s->ranked == 2 ? ", unranked" : "");
         out = NET_REBUILD;
     }
     return out;
@@ -3627,7 +3638,8 @@ static void net_browser_rows(void)
             if (!f->online || !f->where || f->port != s->port || strcmp(f->addr, s->addr)) continue;
             if (npals++ < 2) snprintf(pals + strlen(pals), sizeof pals - strlen(pals), "%s%s", npals > 1 ? ", " : "", f->name);
         }
-        snprintf(text[i], sizeof text[i], "%d/%d%s", s->players, s->max, s->locked ? " LOCKED" : npals ? " FRIENDS" : "");
+        snprintf(text[i], sizeof text[i], "%d/%d%s", s->players, s->max, s->locked ? " LOCKED" : npals ? " FRIENDS" :
+                 s->ranked == 1 ? " RANKED" : "");
         snprintf(desc[i], sizeof desc[i], "%s on %s. Host %s, %d ms%s.%s%s%s", net_game_values[s->game],
                  s->arena ? arena_name(s->arena) : "random arenas", s->host, s->ping, s->mods ? ", with mods" : "",
                  npals ? " Friends here: " : "", pals, npals > 2 ? "..." : "");
@@ -7545,6 +7557,7 @@ static void draw_server_browser(const View *v, int sel)
         if (hl->game != NET_GAME_TOURNAMENT) /* (a co-op tournament's arenas are its levels, in order: no one arena) */
             snprintf(l[nl++], sizeof l[0], "ARENA: %s", hl->arena ? arena_name(hl->arena) : "RANDOM");
         snprintf(l[nl++], sizeof l[0], "PLAYERS: %d OF %d%s", hl->players, hl->max, hl->locked ? ", PASSWORD" : "");
+        if (hl->ranked) snprintf(l[nl++], sizeof l[0], "%s", hl->ranked == 1 ? "RANKED" : "UNRANKED"); /* (v1.1.0's stats) */
         static const char *const regions[][2] = {{"NA", "NORTH AMERICA"}, {"SA", "SOUTH AMERICA"}, {"EU", "EUROPE"},
                                                  {"AF", "AFRICA"}, {"AS", "ASIA"}, {"OC", "OCEANIA"}};
         const char *rn = NULL;

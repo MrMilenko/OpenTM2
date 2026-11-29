@@ -184,6 +184,8 @@ typedef struct {
     char who[240];                      /* (set by the lobby) the players there, "name:team, ..." (team left out: none);
                                          * past the masters' first 160 bytes: an older master drops it */
     int ping;                           /* (found) ms */
+    uint8_t ranked;                     /* (v1.1.0: set by the lobby, lobby_set_ranked) 0 not said (an older host; Co-op or
+                                         * Survival with Ranked off), 1 Ranked, 2 Unranked */
 } LobbyListing;
 void lobby_set_listing(Lobby *l, const LobbyListing *info); /* (host) what the LAN browser shows; players kept by the lobby */
 /* a private server's password (LOBBY_PASSWORD - 1 letters at most; "" none): the host's, needed to join it (else
@@ -191,6 +193,7 @@ void lobby_set_listing(Lobby *l, const LobbyListing *info); /* (host) what the L
  * that got in, so a new host (the old one left) asks the same. */
 enum { LOBBY_PASSWORD = 24 };
 void lobby_set_password(Lobby *l, const char *password);
+void lobby_set_ranked(Lobby *l, int ranked); /* (host) the listing's ranked byte (LobbyListing.ranked) */
 typedef struct LanSearch LanSearch;
 LanSearch *lobby_lan_search(int loopback);                       /* the question sent */
 int lobby_lan_results(LanSearch *s, LobbyListing *out, int max); /* each frame: the servers that answered so far */
