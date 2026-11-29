@@ -36,7 +36,7 @@ int main(void)
     r = base(); r.mod_cars = 1; expect("mod cars", r, RANK_NONE, "MOD CARS", 0);
     r = base(); r.private_server = 1; expect("private", r, RANK_NONE, "PRIVATE SERVER", 0);
     r = base(); r.lan = 1; expect("LAN", r, RANK_NONE, "LAN GAME", 0);
-    r = base(); r.kind = RK_SURVIVAL; r.lan = 1; expect("survival on LAN", r, RANK_NONE, "LAN GAME", 0);
+    r = base(); r.kind = RK_SURVIVAL; r.lan = 1; r.coop_ranked = 1; expect("survival on LAN", r, RANK_NONE, "LAN GAME", 0);
     r = base(); r.energy |= RK_ENERGY_VOLLEY; expect("Minion's volley", r, RANK_NONE, "SECRET ENERGY ATTACKS", 0);
     r = base(); r.energy |= RK_ENERGY_NAPALM; expect("napalm energy", r, RANK_NONE, "SECRET ENERGY ATTACKS", 0);
     r = base(); r.weapons &= ~4; expect("a weapon pickup off", r, RANK_NONE, "WEAPON PICKUPS OFF", 0);
@@ -56,8 +56,9 @@ int main(void)
     r = base(); r.mode = RK_MODE_KOTH; r.mode_custom = 1; expect("king of the hill, 3 hills", r, RANK_KOTH, NULL, RT_MODE_CUSTOM);
     r = base(); r.kind = RK_VERSUS; expect("versus", r, RANK_MAIN, NULL, 0);
     r = base(); r.kind = RK_VERSUS; r.cpus = 3; expect("versus with computer cars", r, RANK_NONE, "COMPUTER CARS", 0);
-    r = base(); r.kind = RK_SURVIVAL; r.machines = 2; r.cpus = 9; expect("survival, 2 machines", r, RANK_RECORDS, NULL, 0);
-    r = base(); r.kind = RK_COOP; r.machines = 1; expect("co-op, 1 machine", r, RANK_NONE, "FEWER THAN 2 MACHINES", 0);
+    r = base(); r.kind = RK_SURVIVAL; r.machines = 2; r.cpus = 9; r.coop_ranked = 1; expect("survival, 2 machines", r, RANK_RECORDS, NULL, 0);
+    r = base(); r.kind = RK_SURVIVAL; r.machines = 2; expect("survival, Ranked off", r, RANK_NONE, NULL, 0);
+    r = base(); r.kind = RK_COOP; r.machines = 1; r.coop_ranked = 1; expect("co-op, 1 machine", r, RANK_NONE, "FEWER THAN 2 MACHINES", 0);
     printf("%s\n", fails ? "SOME FAILED" : "all passed");
     return fails != 0;
 }

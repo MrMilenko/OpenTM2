@@ -2455,6 +2455,8 @@ static struct {
     int lag_wait;                   /* (host) Laggy players: 0 PLAY ON (the host decides a late player's steps at once), 1 WAIT
                                      * (the match waits for them, as before: net/session.c host_fill off); the host's machine
                                      * alone uses it */
+    int coop_ranked;                /* (host) Co-op Tournament and Survival: Ranked (their runs to the website's stats), off by
+                                     * default (the user's 2026-11-28: the host opts in; off, the lobby's corner says nothing) */
 } net_server = {"", 0, NET_GAME_CHALLENGE, 8, 15, 1, 0, 1, 1, 0, 0, 0, 0, 0, NULL, ""};
 static char net_join_where[64], net_join_password[LOBBY_PASSWORD]; /* a private server's join: where, the password typed */
 static char net_last_join[64];        /* the address last joined (a refusal for its password: typed, then again) */
@@ -2569,7 +2571,7 @@ static char net_text[4][48];        /* rows' values */
 static const char *const net_text_ptr[2] = {net_text[0], net_text[2]};
 static const char *const net_blank[1] = {""};
 enum { NS_MAX_PLAYERS, NS_BOTS, NS_REPLACE, NS_VISIBILITY, NS_VOICE, NS_TOUR_DIFFICULTY, NS_FIXED_CPUS, NS_TEAM_MODE, NS_KILL_CAM,
-       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS, NS_LAG };
+       NS_TOUR_LOAD, NS_TOUR_MODE, NS_SLOTS, NS_HUMANS, NS_LAG, NS_COOP_RANKED };
 int ui_net_lag_wait(void); /* (net/game_tm2.c: the host's Laggy players) */
 /* A Challenge Match's slots (the user's, 2026-11-11): Slots (2-16) = Human only + CPU only + CPU / Open, always. As the
  * server has them: CPU only = fixed_cpus, CPU / Open = bots (a player joining takes one, Human only first), the players'
@@ -2649,6 +2651,7 @@ static int get_net_server(int a)
     case NS_TEAM_MODE: return net_server.team_mode;
     case NS_KILL_CAM: return vp_value(VP_FINAL_KILL_CAM) & 3; /* (the host's own Vanilla Plus setting: one for everyone) */
     case NS_LAG: return net_server.lag_wait;
+    case NS_COOP_RANKED: return net_server.coop_ranked;
     case NS_TOUR_LOAD: return net_tour_slot;
     case NS_TOUR_MODE: return net_tour_custom ? 2 : net_tour_loading;
     case NS_SLOTS: { int x[3]; net_slots_get(x); return x[0] + x[1] + x[2] - 2; }
@@ -2683,6 +2686,7 @@ static void set_net_server(int a, int v)
     case NS_TEAM_MODE: net_server.team_mode = v; break;
     case NS_KILL_CAM: vp_set(VP_FINAL_KILL_CAM, v); changed |= SAVE_VPLUS; break;
     case NS_LAG: net_server.lag_wait = v; break;
+    case NS_COOP_RANKED: net_server.coop_ranked = v; break;
     case NS_TOUR_LOAD: /* (a save: its difficulty too) */
         net_tour_slot = v;
         if (net_tour_save_loaded()) net_server.tour_difficulty = net_tour_save_loaded()->difficulty % 3;
@@ -2900,6 +2904,7 @@ typedef struct {
     int tour_custom;                            /* Co-op Tournament: a custom one (vt, vt_arena, vt_enemies its stages) */
     int lag_wait;                               /* the host's Laggy players (0 PLAY ON, 1 WAIT): the lobby shows it */
     int visibility;                             /* the host's Public (0) or Private (1): a private server is Unranked */
+    int coop_ranked;                            /* the host's Ranked for Co-op Tournament and Survival */
 } NetSettings;
 _Static_assert(sizeof(NetSettings) <= LOBBY_SETTINGS_MAX, "the settings sent fit the lobby's");
 /* the playlist's vote, over the match's end (net_vote_overlay): the host's round, its cards, the winner; every player
@@ -2985,6 +2990,7 @@ static int net_ranked_rules(RankedRules *r)
     for (int i = 0; i < lobby_mods_count(); i++) r->mod_cars |= lobby_mods_get(i)->kind == MOD_CHARACTER;
     r->mod_arena = ns->match.arena >= ARENA_MOD_BASE;
     r->private_server = ns->visibility != 0;
+    r->coop_ranked = (uint8_t)(ns->coop_ranked != 0);
     static int test_net = -1; /* tests: TM2PC_TEST_RANKED_NET=1 judges a LAN test server as an internet one */
     if (test_net < 0) test_net = getenv("TM2PC_TEST_RANKED_NET") != NULL;
     r->lan = (uint8_t)(net_lan && !test_net);
@@ -3012,16 +3018,17 @@ static int net_ranked_rules(RankedRules *r)
                      t->koth_move != d.koth_move || t->koth_hills != d.koth_hills || t->koth_spots != d.koth_spots;
     return 1;
 }
-/* the lobby's line: RANKED, RANKED: <ITS TABLE>, ONLINE STATS (Co-op and Survival: their records; the user's name), or
- * UNRANKED: <WHY> */
+/* the lobby's line: RANKED (Co-op and Survival: their records, the host's Ranked on), RANKED: <ITS TABLE>, UNRANKED:
+ * <WHY>, or nothing (Co-op or Survival with Ranked off) */
 static void net_ranked_line(char *out, size_t n)
 {
     RankedRules r;
     if (!net_ranked_rules(&r)) { out[0] = 0; return; }
     RankedVerdict v = ranked_judge(&r);
     static const char *const tables[] = {"", "RANKED", "RANKED: JUGGERNAUT", "RANKED: HUNTED", "RANKED: KING OF THE HILL",
-                                         "ONLINE STATS"};
-    if (v.table == RANK_NONE) snprintf(out, n, "UNRANKED: %s", v.why ? v.why : "");
+                                         "RANKED"};
+    if (v.table == RANK_NONE && !v.why) out[0] = 0; /* (Co-op or Survival with the host's Ranked off: nothing to say) */
+    else if (v.table == RANK_NONE) snprintf(out, n, "UNRANKED: %s", v.why);
     else snprintf(out, n, "%s", tables[v.table]);
     static char said[64]; /* (the log: each change, with the tags) */
     if (strcmp(said, out)) {
@@ -3062,6 +3069,7 @@ static void net_send_settings(void) /* (host) the game as it is now */
     s.kill_cam = 1 + (vp_value(VP_FINAL_KILL_CAM) & 3);
     s.lag_wait = net_server.lag_wait;
     s.visibility = net_server.visibility;
+    s.coop_ranked = net_server.coop_ranked;
     s.tour_level = net_tour_load_level();
     s.countdown = net_countdown;
     s.story_n = net_story_n;
@@ -3723,6 +3731,9 @@ static void net_host_rows(void)
     static const char *const lag_values[2] = {"PLAY ON", "WAIT"};
     add_choice("Laggy players", "PLAY ON: the match never stops for a lagging player; their car keeps its last move. WAIT: the "
                "match pauses until they catch up.", get_net_server, set_net_server, NS_LAG, lag_values, 2);
+    if (net_server.game == NET_GAME_TOURNAMENT || net_server.game == NET_GAME_SURVIVAL)
+        add_choice("Ranked", "On: the runs count on the website's online stats (2 or more machines, a public internet server). "
+                   "Off: not recorded.", get_net_server, set_net_server, NS_COOP_RANKED, onoff_values, 2);
     static const char *const team_mode_values[2] = {"PLAYERS CHOOSE", "AUTO-BALANCE"};
     add(ROW_HEADER, "Slots", NULL);
     const char *coop = "Co-op Tournament and Survival: the game's own computer cars.";
@@ -4384,6 +4395,7 @@ static int net_action(int act, int arg)
                     net_server.game = atoi(getenv("TM2PC_NET_GAME"));
                     if (net_server.game != NET_GAME_CHALLENGE && net_server.max_players > 4) net_server.max_players = 4;
                     if (getenv("TM2PC_NET_TOUR_CUSTOM")) net_tour_custom = 1; /* (tests: a custom co-op tournament) */
+                    if (getenv("TM2PC_NET_COOP_RANKED")) net_server.coop_ranked = 1; /* (tests: the host's Ranked on) */
                 }
                 if (getenv("TM2PC_NET_PLAYLIST")) { /* tests: a playlist of N: the server's match on arenas 1..N */
                     net_pl.n = atoi(getenv("TM2PC_NET_PLAYLIST"));
@@ -7879,8 +7891,7 @@ static void draw_lobby_screen(const View *v, int sel, int online)
         char rk[64]; /* v1.1.0's stats: RANKED, UNRANKED or ONLINE STATS beside the server's name (the user's 2026-11-28: the
                       * orange line up top); the why (or the table) under the card */
         net_ranked_line(rk, sizeof rk);
-        const char *word = !rk[0] ? "" : !strncmp(rk, "UNRANKED", 8) ? "   UNRANKED" : !strcmp(rk, "ONLINE STATS") ? "   ONLINE STATS"
-                           : "   RANKED";
+        const char *word = !rk[0] ? "" : !strncmp(rk, "UNRANKED", 8) ? "   UNRANKED" : "   RANKED";
         snprintf(s, sizeof s, "%s   %s%s", up, net_lan ? "LAN" : "ONLINE", word);
         lettering();
         text_draw(v->c, s, X(v, 620 + e) - text_width(s, S(v, 11)), Y(v, 16), S(v, 11), COPPER);
@@ -7967,7 +7978,7 @@ static void draw_lobby_screen(const View *v, int sel, int online)
     if (online) snprintf(head[nh++], sizeof head[0], "PLAYERS: %d OF %d", humans, net_room());
     if (online && nh < 8) { /* v1.1.0's stats: why the next match doesn't count, or its own table (plain RANKED: only up top) */
         net_ranked_line(head[nh], sizeof head[0]);
-        if (head[nh][0] && strcmp(head[nh], "RANKED") && strcmp(head[nh], "ONLINE STATS")) nh++;
+        if (head[nh][0] && strcmp(head[nh], "RANKED")) nh++;
     }
     if (online && net_server.fixed_cpus && net_server.game == NET_GAME_CHALLENGE) snprintf(head[nh++], sizeof head[0], "COMPUTER CARS: %d", net_server.fixed_cpus);
     int gh = LB_BOTTOM - LB_TOP;

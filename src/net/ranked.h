@@ -49,6 +49,7 @@ typedef struct {
     uint8_t teams;
     uint8_t jugg_health, jugg_full_heal, jugg_weapon, jugg_ram, jugg_infinite, jugg_force, jugg_invisible;
     uint8_t mode_custom;       /* Hunted's or King of the Hill's own settings changed from the game's */
+    uint8_t coop_ranked;       /* Co-op Tournament and Survival: the host's Ranked (off: not recorded, nothing said) */
 } RankedRules;
 
 typedef struct {
@@ -67,7 +68,9 @@ static inline RankedVerdict ranked_judge(const RankedRules *r)
 {
     RankedVerdict v = {RANK_NONE, NULL, 0};
 #define RK_NO(reason) do { v.table = RANK_NONE; v.why = (reason); v.tags = 0; return v; } while (0)
-    if (r->kind == RK_COOP || r->kind == RK_SURVIVAL) { /* never Ranked: records, at the game's settings, 2+ machines */
+    if (r->kind == RK_COOP || r->kind == RK_SURVIVAL) { /* their own tables (records), at the game's settings, 2+ machines,
+                                                           * when the host turned Ranked on */
+        if (!r->coop_ranked) return v;
         if (r->machines < 2) RK_NO("FEWER THAN 2 MACHINES");
         if (r->mod_cars) RK_NO("MOD CARS");
         if (r->private_server) RK_NO("PRIVATE SERVER");
@@ -133,8 +136,8 @@ static inline int ranked_pack(const RankedRules *r, uint8_t out[48])
     *w++ = r->hazards; *w++ = r->destructibles; *w++ = r->falloff; *w++ = r->mines;
     *w++ = (uint8_t)r->drivers; *w++ = (uint8_t)(r->drivers >> 8); *w++ = r->teams;
     *w++ = r->jugg_health; *w++ = r->jugg_full_heal; *w++ = r->jugg_weapon; *w++ = r->jugg_ram; *w++ = r->jugg_infinite;
-    *w++ = r->jugg_force; *w++ = r->jugg_invisible; *w++ = r->mode_custom;
-    return (int)(w - out); /* (43) */
+    *w++ = r->jugg_force; *w++ = r->jugg_invisible; *w++ = r->mode_custom; *w++ = r->coop_ranked;
+    return (int)(w - out); /* (44) */
 }
 static inline void ranked_unpack(RankedRules *r, const uint8_t in[48])
 {
@@ -148,7 +151,7 @@ static inline void ranked_unpack(RankedRules *r, const uint8_t in[48])
     r->hazards = *p++; r->destructibles = *p++; r->falloff = *p++; r->mines = *p++;
     r->drivers = (uint16_t)(p[0] | p[1] << 8); p += 2; r->teams = *p++;
     r->jugg_health = *p++; r->jugg_full_heal = *p++; r->jugg_weapon = *p++; r->jugg_ram = *p++; r->jugg_infinite = *p++;
-    r->jugg_force = *p++; r->jugg_invisible = *p++; r->mode_custom = *p++;
+    r->jugg_force = *p++; r->jugg_invisible = *p++; r->mode_custom = *p++; r->coop_ranked = *p++;
 }
 
 /* the tags' names (the website's and the log's), by bit */
