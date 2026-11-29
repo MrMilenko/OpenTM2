@@ -6794,6 +6794,7 @@ static struct {
     int joined[CARS_HUMANS_MAX];      /* a player who joined mid-tournament: the stage they joined at (1..; 0 from the start):
                                        * never the boss in it (the user's 2026-11-11: one full stage played first) */
 } versus;
+int vp_game_mode(void) { return mem_r8(&M.cpu, GA(0x8016475Cu)); } /* (vplus/vplus.c: the game's mode: 1, 2 its tournament) */
 int vp_versus_boss_round_on(void) { return versus.on && versus.boss_round; } /* (ui/options.c: the stats' key) */
 /* (ui/options.c: the stats) the boss round's two: the stage's winner w and the boss's driver b; 0 none */
 int vp_versus_duel(int *w, int *b) { if (!versus.on || !versus.boss_round) return 0; *w = versus.duel_w, *b = versus.duel_b; return 1; }

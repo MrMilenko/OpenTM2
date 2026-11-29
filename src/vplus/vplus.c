@@ -130,7 +130,7 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_BAL_PICKUP_PASS] = { "bal_pickup_pass", "Shots through pickups", VP_CAT_BALANCING,
         "Ricochet bombs, missiles, bullets, and Dark Tooth's swoop pass through pickups. The original could trap a ricochet bomb between a pickup and a wall." },
     [VP_BAL_AI_LAVA] = { "bal_ai_lava", "Computer cars burn in lava", VP_CAT_BALANCING,
-        "Computer cars burn in lava like players (not with hazards off). The original burned them only near their target." },
+        "In Challenge Matches and Survival, computer cars burn in lava like players (not with hazards off). Tournaments keep the original: they burn only near their target." },
     [VP_BAL_SLAM] = { "bal_slam", "Mr. Slam balancing", VP_CAT_CHARACTERS,
         "No pickups or special while his arm swings. His shield and machine guns still work." },
     [VP_AI_UNJAM] = { "ai_unjam", "Computer cars unjam", VP_CAT_BALANCING,
@@ -309,7 +309,12 @@ unsigned vp_balance_word2(void)
     w |= t && t->mines == MINES_AFTER_LAID ? 0x4u : t && t->mines == MINES_NEVER ? 0u : 0x8u;
     /* bit 4 (request 131, BALANCE.md 28): computer cars (Minion too) burn in lava as players (the user's 2026-11-28: KinggzZ's
      * report); online always, as every balance change. The hazards switch still keeps everyone out of it */
-    if (netplay_in_match() || vp_on(VP_BAL_AI_LAVA)) w |= 0x10u;
+    /* (the user's 2026-11-29: Challenge Matches and Survival only; a tournament, the game's or a custom one, online or not,
+     * keeps the original: near their target only) */
+    int ui_custom_tour_on(void); /* ui/options.c */
+    int vp_game_mode(void); /* vplus/fixes.c: the game's mode (1, 2 its tournament) */
+    int mode = vp_game_mode(), tournament = mode == 1 || mode == 2 || ui_custom_tour_on();
+    if (!tournament && (netplay_in_match() || vp_on(VP_BAL_AI_LAVA))) w |= 0x10u;
     if (getenv("TM2PC_BAL2_OFF")) w &= ~(unsigned)strtoul(getenv("TM2PC_BAL2_OFF"), NULL, 16); /* tests: these bits off (hex) */
     return w;
 }
