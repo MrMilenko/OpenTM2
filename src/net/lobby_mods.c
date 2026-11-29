@@ -108,6 +108,8 @@ static void got_list(const uint8_t *d, int len)
         list_n++;
     }
     list_known = 1;
+    mods_rescan(); /* (what is in mods/ now: a download left part way, the player gone from the server, kept the mods
+                    * that had come in, unscanned, and the next join asked for all of them again; Sage's, 2026-11-29) */
     long missing = 0;
     int count = lobby_mods_missing(&missing);
     if (!count) { set_online(); state = LOBBY_MODS_READY; }
