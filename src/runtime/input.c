@@ -329,8 +329,8 @@ void input_poll(void)
     M.pad_buttons[1] = M.pad_connected[1] ? (uint16_t)~one_direction(1, p2) : 0xFFFF;
 }
 
-/* Both L1 and R1, or both L2 and R2, held: the original's codes (god mode, infinite weapons: L1 + R1 or L2 + R2 held and
- * the D-pad's directions typed) reach the game with energy attacks on the D-pad too, and the D-pad fires no energy
+/* Both L1 and R1, or both L2 and R2, held: the original's codes (god mode, infinite weapons: typed on the D-pad with all
+ * four shoulder buttons held, L1 + L2 + R1 + R2; either pair here is enough) reach the game with energy attacks on the D-pad too, and the D-pad fires no energy
  * attack meanwhile (GitHub #57: the cheats "didn't work" with Easy Energy Attacks on) */
 static int cheat_shoulders(uint16_t bits)
 {

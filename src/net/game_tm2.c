@@ -560,7 +560,7 @@ static size_t delta_make(const uint8_t *src, size_t n, uint8_t *out, size_t cap)
         size_t at = (size_t)b * BASE_BLOCK, k = n - at < BASE_BLOCK ? n - at : BASE_BLOCK;
         uint64_t h = block_hash(src + at, k), theirs = get_u32(base + hd + 8 * b) | (uint64_t)get_u32(base + hd + 4 + 8 * b) << 32;
         if (h == theirs) continue;
-        if (hd == 16 && at >= 8) { /* (a resync's: the drawing's packet buffers are each machine's own, rebuilt every frame
+        if (at >= 8) { /* (a resync's and a match start's: the drawing's packet buffers are each machine's own, rebuilt every frame
                                     * and drawn from its own frame records (state_apply keeps them): its own kept) */
             static uint32_t pb = 1;
             if (pb == 1) pb = port_sym("portPacketBuffers");
