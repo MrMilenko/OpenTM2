@@ -1,0 +1,12 @@
+--- a/psyz/src/platform/sdl3_common.h
++++ b/psyz/src/platform/sdl3_common.h
+@@ -999,7 +999,8 @@
+             if (event.key.scancode == SDL_SCANCODE_ESCAPE && escape_quits) {
+                 SDL_SetAtomicInt(&quit_requested, 1);
+             }
+-            if (event.key.scancode == SDL_SCANCODE_F6) {
++            if (event.key.scancode == SDL_SCANCODE_F6 &&
++                SDL_getenv("PSYZ_VRAM_KEY")) { /* (a debug view: off for players) */
+                 debug_show_vram ^= 1;
+             }
+             if (event.key.scancode == SDL_SCANCODE_F4 && !event.key.repeat) {
