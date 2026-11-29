@@ -3012,14 +3012,15 @@ static int net_ranked_rules(RankedRules *r)
                      t->koth_move != d.koth_move || t->koth_hills != d.koth_hills || t->koth_spots != d.koth_spots;
     return 1;
 }
-/* the lobby's line: RANKED, RANKED: <ITS TABLE>, RECORDS COUNT, or UNRANKED: <WHY> */
+/* the lobby's line: RANKED, RANKED: <ITS TABLE>, ONLINE STATS (Co-op and Survival: their records; the user's name), or
+ * UNRANKED: <WHY> */
 static void net_ranked_line(char *out, size_t n)
 {
     RankedRules r;
     if (!net_ranked_rules(&r)) { out[0] = 0; return; }
     RankedVerdict v = ranked_judge(&r);
     static const char *const tables[] = {"", "RANKED", "RANKED: JUGGERNAUT", "RANKED: HUNTED", "RANKED: KING OF THE HILL",
-                                         "RECORDS COUNT"};
+                                         "ONLINE STATS"};
     if (v.table == RANK_NONE) snprintf(out, n, "UNRANKED: %s", v.why ? v.why : "");
     else snprintf(out, n, "%s", tables[v.table]);
     static char said[64]; /* (the log: each change, with the tags) */
@@ -7875,10 +7876,10 @@ static void draw_lobby_screen(const View *v, int sel, int online)
         char up[48];
         snprintf(up, sizeof up, "%s", net_server.name);
         upper(up);
-        char rk[64]; /* v1.1.0's stats: RANKED, UNRANKED or RECORDS beside the server's name (the user's 2026-11-28: the
+        char rk[64]; /* v1.1.0's stats: RANKED, UNRANKED or ONLINE STATS beside the server's name (the user's 2026-11-28: the
                       * orange line up top); the why (or the table) under the card */
         net_ranked_line(rk, sizeof rk);
-        const char *word = !rk[0] ? "" : !strncmp(rk, "UNRANKED", 8) ? "   UNRANKED" : !strncmp(rk, "RECORDS", 7) ? "   RECORDS"
+        const char *word = !rk[0] ? "" : !strncmp(rk, "UNRANKED", 8) ? "   UNRANKED" : !strcmp(rk, "ONLINE STATS") ? "   ONLINE STATS"
                            : "   RANKED";
         snprintf(s, sizeof s, "%s   %s%s", up, net_lan ? "LAN" : "ONLINE", word);
         lettering();
@@ -7966,7 +7967,7 @@ static void draw_lobby_screen(const View *v, int sel, int online)
     if (online) snprintf(head[nh++], sizeof head[0], "PLAYERS: %d OF %d", humans, net_room());
     if (online && nh < 8) { /* v1.1.0's stats: why the next match doesn't count, or its own table (plain RANKED: only up top) */
         net_ranked_line(head[nh], sizeof head[0]);
-        if (head[nh][0] && strcmp(head[nh], "RANKED")) nh++;
+        if (head[nh][0] && strcmp(head[nh], "RANKED") && strcmp(head[nh], "ONLINE STATS")) nh++;
     }
     if (online && net_server.fixed_cpus && net_server.game == NET_GAME_CHALLENGE) snprintf(head[nh++], sizeof head[0], "COMPUTER CARS: %d", net_server.fixed_cpus);
     int gh = LB_BOTTOM - LB_TOP;
