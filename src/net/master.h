@@ -42,7 +42,9 @@
  *   secret, the run's key (8), the format (1), what (0 Survival, 1 Co-op Tournament), the game's version (12), the rules
  *   (MASTER_RULES_BYTES), the difficulty (0-2), the level (Co-op; 0), the arena's name (24), the round reached (Survival),
  *   won (Survival: all the rounds), the seconds (32: Co-op the level's, Survival the run's), the players in it, then the
- *   ids of those with one (count, then each 8). Counted as REPORT is. */
+ *   ids of those with one (count, then each 8). Counted as REPORT is. What 2: a Versus Tournament's end (Ranked as its
+ *   stages are): the level and round bytes the winners' mask (low, high: bit k the k-th id; a tie, several), up to 16
+ *   ids, then each id's car (picked at the start). */
 #ifndef TM2_NET_MASTER_H
 #define TM2_NET_MASTER_H
 

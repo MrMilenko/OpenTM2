@@ -139,6 +139,14 @@ try:
                                              (b'SURV0003', 10, 1, 900, (0,), 1), (b'SURV0004', 10, 1, 800, (0, 1), 0)):
         for i in senders:
             send(sock, i, RECORD, record(key, 0, 2, on, 1, 0, rnd, won, secs, (0, 1)))
+    # 8. a Versus Tournament's end (what 2): Alpha (Roadkill) won; Bravo (Twister), Charlie (Axel); 3 machines agree
+    def versus_end(key, winners, who, cars):
+        b = key + bytes([1, 2]) + b'v1.1.0'.ljust(12, b'\0') + rules(kind=3, machines=3)
+        b += bytes([0, winners & 255]) + bytes(24) + bytes([winners >> 8, 0]) + struct.pack('<I', 0)
+        b += bytes([len(who), len(who)]) + b''.join(ids[i] for i in who) + bytes(cars)
+        return b
+    for i in (0, 1, 2):
+        send(sock, i, RECORD, versus_end(b'VERSUS01', 1, (0, 1, 2), (7, 8, 9)))
     for key, secs in ((b'COOP0001', 300), (b'COOP0002', 250)):
         for i in (2, 3):
             send(sock, i, RECORD, record(key, 1, 1, 1, 2, 1, 0, 1, secs, (2, 3)))
@@ -167,6 +175,8 @@ try:
     check('Alpha rated above Charlie', a['rating'] > byname['Charlie']['tables']['main']['rating'])
     check("Charlie's nemesis: Alpha", byname['Charlie']['nemesis'] and byname['Charlie']['nemesis']['label'] == 'Alpha')
     check('the live counts', ranked['live']['players_online'] == 5)
+    check('Versus: Roadkill has 1 tournament won, Alpha too', [(r['car'], r['wins']) for r in ranked['versus_wins']] == [(7, 1)] and
+          byname['Alpha']['versus_tournaments_won'] == 1 and byname['Charlie']['versus_tournaments_won'] == 0)
     surv, coop = ranked['records']['survival'], ranked['records']['coop']
     check('Survival: 2 players, medium, two runs, the won one first with its time',
           len(surv) == 1 and surv[0]['players'] == 2 and surv[0]['difficulty'] == 'medium' and len(surv[0]['runs']) == 2 and
@@ -176,7 +186,7 @@ try:
           len(coop) == 1 and coop[0]['level'] == 1 and coop[0]['difficulty'] == 'hard' and
           [r['time_secs'] for r in coop[0]['runs']] == [250, 300] and coop[0]['runs'][0]['labels'][0] == 'Charlie' and
           coop[0]['runs'][0]['labels'][1].startswith('Player '))
-    check('nothing on the leaderboard before 10 matches', ranked['leaderboards']['main'] == [])
+    check('nothing on the leaderboard before 5 matches', ranked['leaderboards']['main'] == [])
     check('no ids in the files', not any(ids[i].hex() in (WORK / f).read_text() for i in range(5)
                                          for f in ('tm2_ranked.json', 'tm2_players.json')))
     # the database read back: a restart keeps it all

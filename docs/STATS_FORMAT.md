@@ -138,7 +138,8 @@ the alias, with the same key and numbers.
 | `car_vs_car` | Kills by a car (`killer`) of another (`victim`), the same filters. The heatmap's cells. |
 | `car_weapons` | A car's kills by attack. |
 | `arenas` | Matches per arena (`mod`: a mod arena, by its name). |
-| `leaderboards` | Each table's ranked players (10 or more matches in it), best rating first, top 100. `rating`: the OpenSkill rating shown (a careful score: higher is better). |
+| `versus_wins` | Versus Tournaments won, per version and car (the car the winner picked at the start): `{"v", "car", "wins"}`. Each stage also counts in `car_rows` as a `main` match; a boss round counts too (the boss's driver as Dark Tooth, so not `standard`); the podium round doesn't. |
+| `leaderboards` | Each table's ranked players (5 or more matches in it), best rating first, top 100. `rating`: the OpenSkill rating shown (a careful score: higher is better). |
 | `records` | Survival: the most rounds survived (`round`: 10 = all of them, then `won` is true and `time_secs` the whole run's time), best 10 per player count and difficulty. Co-op Tournament: the fastest time per level (`time_secs`), best 10 per player count, difficulty and level. `labels`: the run's players (players without an online ID are left out of the labels, but count in `players`). Only runs with the host's Ranked row on, 2 to 4 machines. |
 
 Attack numbers: 1 Machine gun, 2 Fire missile, 3 Homing missile, 4 Power missile, 5 Napalm, 6 Freeze, 7 Remote bomb,

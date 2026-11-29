@@ -18,7 +18,7 @@
 #include <time.h>
 
 enum { VERS = 32, TABLES = 4, CARS = 16, ATTACKS = 14, ARENAS = 64, PEND = 64, SENDERS = 16, KILLS = 512, HIST = 50,
-       P0_MAX = 1200, MIN_RANKED = 10, BOARD = 100, SAVE_MS = 30000, PEND_MS = 600000 };
+       P0_MAX = 1200, MIN_RANKED = 5, BOARD = 100, SAVE_MS = 30000, PEND_MS = 600000 };
 /* part 0's layout from its version on (the bytes the machines must agree on, with the kills) */
 enum { O_VER = 0, O_RULES = 12, O_LEVEL = 60, O_ARENA = 61, O_FP = 62, O_NAME = 70, O_SECS = 94, O_TEAM = 96, O_NK = 97,
        O_COUNT = 99, O_PLAYERS = 100 };
@@ -44,6 +44,7 @@ typedef struct {
     CStats car[TABLES][CARS];
     Pvp *pv;                   /* whom this player killed, how often */
     int npv, cpv;
+    uint32_t versus_won;       /* Versus Tournaments won */
 } RPlayer;
 
 static RPlayer *rp;
@@ -52,6 +53,7 @@ static int *rslot;             /* ids -> index (open addressing, RSLOTS) */
 enum { RSLOTS = 1 << 18 };
 static CStats car_rows[VERS][TABLES][2][2][CARS];
 static uint32_t cvc[VERS][TABLES][2][2][CARS][CARS], weap[VERS][TABLES][CARS][ATTACKS], arena_m[VERS][TABLES][ARENAS];
+static uint32_t versus_wins[VERS][CARS]; /* Versus Tournaments won, by the car the winner picked at the start */
 static char vers[VERS][13], arena_names[ARENAS][25];
 static uint8_t arena_mod[ARENAS];
 static int nvers, narenas;
@@ -402,9 +404,11 @@ void ranked_record(const uint8_t *d, int n, uint32_t now)
     const int H = MASTER_ID_BYTES + MASTER_SECRET_BYTES, BODY = 1 + 1 + 12 + MASTER_RULES_BYTES + 1 + 1 + 24 + 1 + 1 + 4 + 1 + 1;
     if (n < H + 8 + BODY || accounts_who(d) < 0) return;
     const uint8_t *q = d + H, *b = q + 8;
-    int len = n - H - 8, count = b[BODY - 1];
-    if (b[0] != MASTER_REPORT_FORMAT || b[1] > 1 || count > 4 || len < BODY + count * MASTER_ID_BYTES || len > P0_MAX) return;
-    len = BODY + count * MASTER_ID_BYTES;
+    int len = n - H - 8, count = b[BODY - 1], versus = b[1] == 2;
+    if (b[0] != MASTER_REPORT_FORMAT || b[1] > 2 || count > (versus ? 16 : 4) ||
+        len < BODY + count * MASTER_ID_BYTES + (versus ? count : 0) || len > P0_MAX)
+        return;
+    len = BODY + count * MASTER_ID_BYTES + (versus ? count : 0);
     int listed = 0;
     for (int i = 0; i < count; i++) listed |= !memcmp(b + BODY + i * MASTER_ID_BYTES, d, MASTER_ID_BYTES);
     if (!listed) return;
@@ -437,6 +441,23 @@ void ranked_record(const uint8_t *d, int n, uint32_t now)
     if (agree < need) return;
     pd->done = 1;
     RankedVerdict v = ranked_judge(&r);
+    if (versus) { /* a Versus Tournament's end: its winners (the level and round bytes' mask) and their cars */
+        if (v.table != RANK_MAIN || r.kind != RK_VERSUS) { fprintf(stderr, "ranked: a Versus end agreed on but not counted (%s)\n", v.why ? v.why : "not ranked"); return; }
+        const uint8_t *p = b + 14 + MASTER_RULES_BYTES, *cars = b + BODY + count * MASTER_ID_BYTES;
+        unsigned mask = (unsigned)(p[1] | p[26] << 8);
+        int vi = version_index(b + 2), won = 0;
+        for (int i = 0; i < count; i++) {
+            if (!(mask >> i & 1)) continue;
+            int car = cars[i];
+            if (car < CARS) versus_wins[vi][car]++;
+            if (car == 13 || car == 14) continue; /* (a boss car's driver: the car's only) */
+            int x = rget(b + BODY + i * MASTER_ID_BYTES);
+            if (x >= 0) rp[x].versus_won++, won++;
+        }
+        dirty = 1;
+        fprintf(stderr, "ranked: a Versus Tournament counted (%d winners)\n", won);
+        return;
+    }
     if (v.table != RANK_RECORDS) { fprintf(stderr, "ranked: a record agreed on but not counted (%s)\n", v.why ? v.why : "not a record"); return; }
     const uint8_t *p = b + 14 + MASTER_RULES_BYTES;
     Run run;
@@ -491,6 +512,8 @@ static void save_db(void)
                 for (int a = 0; a < ATTACKS; a++) if (weap[v][t][c][a]) fprintf(f, "W %d %d %d %d %u\n", v, t, c, a, weap[v][t][c][a]);
             for (int a = 0; a < narenas; a++) if (arena_m[v][t][a]) fprintf(f, "M %d %d %d %u\n", v, t, a, arena_m[v][t][a]);
         }
+    for (int v = 0; v < nvers; v++)
+        for (int c = 0; c < CARS; c++) if (versus_wins[v][c]) fprintf(f, "VW %d %d %u\n", v, c, versus_wins[v][c]);
     for (int i = 0; i < nruns; i++) { /* RR what players diff level round won secs date nid ids... arena */
         const Run *u = &runs[i];
         fprintf(f, "RR %d %d %d %d %d %d %u %lld %d", u->what, u->players, u->diff, u->level, u->round, u->won, u->secs, (long long)u->date, u->nid);
@@ -502,6 +525,7 @@ static void save_db(void)
         const RPlayer *p = &rp[i];
         for (int k = 0; k < MASTER_ID_BYTES; k++) sprintf(id + 2 * k, "%02x", p->id[k]);
         fprintf(f, "P %s\n", id);
+        if (p->versus_won) fprintf(f, "PW %s %u\n", id, p->versus_won);
         for (int t = 0; t < TABLES; t++) {
             const TStats *s = &p->t[t];
             if (!s->matches) continue;
@@ -566,6 +590,11 @@ void ranked_load(const char *db_path)
             else if (line[0] == 'M' && sscanf(line, "M %u %u %u %u", &v, &t, &o, &n1) == 4 && v < VERS && t < TABLES && o < ARENAS)
                 arena_m[v][t][o] = n1;
             else if (!strncmp(line, "P ", 2) && sscanf(line, "P %16s", a) == 1 && unhex(id, a, MASTER_ID_BYTES)) rget(id);
+            else if (!strncmp(line, "VW ", 3) && sscanf(line, "VW %u %u %u", &v, &c, &n1) == 3 && v < VERS && c < CARS) versus_wins[v][c] = n1;
+            else if (!strncmp(line, "PW ", 3) && sscanf(line, "PW %16s %u", a, &n1) == 2 && unhex(id, a, MASTER_ID_BYTES)) {
+                int x = rget(id);
+                if (x >= 0) rp[x].versus_won = n1;
+            }
             else if (!strncmp(line, "PT ", 3) && sscanf(line, "PT %16s %u %u %u %u %u %u %u %u %llu %lf %lf", a, &t, &n1, &n2, &n3, &n4, &n5, &n6, &n7,
                                                         &big, &mu, &sg) == 12 && t < TABLES && unhex(id, a, MASTER_ID_BYTES)) {
                 int x = rget(id);
@@ -708,6 +737,14 @@ static void write_ranked(uint32_t now)
                             table_names[t], c, a, weap[v][t][c][a]);
                     first = 0;
                 }
+    fprintf(f, "],\n \"versus_wins\": [");
+    first = 1;
+    for (int v = 0; v < nvers; v++)
+        for (int c = 0; c < CARS; c++) {
+            if (!versus_wins[v][c]) continue;
+            fprintf(f, "%s\n  {\"v\": \"%s\", \"car\": %d, \"wins\": %u}", first ? "" : ",", vers[v], c, versus_wins[v][c]);
+            first = 0;
+        }
     fprintf(f, "],\n \"arenas\": [");
     first = 1;
     for (int v = 0; v < nvers; v++)
@@ -792,7 +829,7 @@ static void write_players(void)
     int first = 1;
     for (int i = 0; i < rp_n; i++) {
         const RPlayer *p = &rp[i];
-        int any = 0;
+        int any = p->versus_won != 0;
         for (int t = 0; t < TABLES; t++) any |= p->t[t].matches != 0;
         if (!any) continue;
         char key[9], label[64];
@@ -842,7 +879,7 @@ static void write_players(void)
             json_str(f, ol);
             fprintf(f, ", \"kills\": %u}", kills[w]);
         }
-        fprintf(f, ",\n   \"versus_tournaments_won\": 0}");
+        fprintf(f, ",\n   \"versus_tournaments_won\": %u}", p->versus_won);
         first = 0;
     }
     fprintf(f, "\n ]\n}\n");

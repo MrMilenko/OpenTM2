@@ -11317,6 +11317,8 @@ int vp_versus_boss_driver(void); /* vplus/fixes.c: a Versus Tournament's boss ro
 enum { AW_KILLS, AW_DAMAGE, AW_DEATHS, AWARDS };
 static int versus_aw[AWARDS][2][16];
 static int versus_podium, versus_final_champ = -1, versus_final_champ_ai = -1;
+static int stats_duel_w = -1, stats_duel_b = -1; /* (v1.1.0's stats) the boss round just played: its winner and the boss's
+                                                   * driver, for its report (the next round's boss state is set earlier) */
 static char versus_final_title[64];
 static int podium_place_kind[3], podium_place_index[3]; /* each place's contestant (kind -1: none) */
 static int podium_test_car[16] = {-1, -1, -1};         /* tests: TM2PC_TEST_PODIUM_CARS=1st,2nd,3rd (car numbers); more: the
@@ -11546,6 +11548,8 @@ static void versus_stage_end(void)
     int last = trun.stage + 1 >= trun.n;
     const TourStage *ts = &battle_tour()->stage[trun.stage % TOUR_STAGES_MAX];
     if (vp_versus_boss_driver() >= 0) { /* the boss round played: +3 for its winner, +10 for the boss */
+        int vp_versus_duel(int *w, int *b); /* vplus/fixes.c */
+        vp_versus_duel(&stats_duel_w, &stats_duel_b); /* (its report: below, at the results) */
         int boss_by = vp_versus_boss_driver(), r = vp_versus_boss_result(), won_by = -1; /* (the driver: before the result
                                                                                           * ends the boss round) */
         for (int h = 0; h < humans; h++) { int place, won; vp_versus_last(h, &place, &won); (void)won; if (place == 1) won_by = h; }
@@ -18260,6 +18264,53 @@ static void net_record_send(int what, int level, int round, int won, int secs)
     fprintf(stderr, "stats: %s the record: %s, level %d, round %d%s, %d s, %d players\n", sent ? "sent" : "no masters for",
             what ? "co-op" : "survival", level, round, won ? " (won)" : "", secs, players);
 }
+/* v1.1.0: a Versus Tournament's end (net/master.h RECORD, what 2), Ranked as its stages: every player with an online id,
+ * the winners (gold: a tie, several) and the car each picked at the start. The same on every machine */
+static void net_versus_send(const int *human_gold, int n)
+{
+    const LobbyView *lv = lobby_view(netplay_lobby());
+    RankedRules r;
+    if (!net_match_rules(&r)) return;
+    RankedVerdict v = ranked_judge(&r);
+    if (v.table != RANK_MAIN || r.kind != RK_VERSUS) { if (v.why) fprintf(stderr, "stats: no Versus win counted (%s)\n", v.why); return; }
+    uint8_t m[400], *w = m;
+    for (int k = 0; k < 4; k++) *w++ = (uint8_t)(lv->start.seed >> (8 * k));
+    for (int k = 0; k < 3; k++) *w++ = (uint8_t)(lv->starts >> (8 * k));
+    *w++ = 0xEE; /* (the key: the tournament's last start, and "its end") */
+    *w++ = MASTER_REPORT_FORMAT; *w++ = 2;
+    char ver[12] = {0};
+    strncpy(ver, update_current(), sizeof ver);
+    memcpy(w, ver, 12); w += 12;
+    ranked_pack(&r, w); w += MASTER_RULES_BYTES;
+    *w++ = 0;                   /* (the difficulty: none) */
+    uint8_t *lvl = w++;         /* (the level byte: the winners' mask, low) */
+    memset(w, 0, 24); w += 24;  /* (the arena: none) */
+    uint8_t *rnd = w++;         /* (the round byte: the winners' mask, high) */
+    *w++ = 0;                   /* (won) */
+    for (int k = 0; k < 4; k++) *w++ = 0; /* (the seconds: none) */
+    uint8_t *players = w, *count = w + 1, *ids = w + 2, cars[16];
+    static const uint8_t none[MASTER_ID_BYTES];
+    unsigned winners = 0;
+    *players = 0, *count = 0;
+    for (int nd = 0; nd < SES_MAX_NODES; nd++)
+        for (int i = 0; lv->start.first[nd] != 0xFF && i < lv->m[nd].count; i++) {
+            if (lobby_player_spectates(&lv->m[nd], i)) continue;
+            int h = lv->start.first[nd] + i;
+            (*players)++;
+            const uint8_t *oid = lv->m[nd].p[i].online_id;
+            if (!memcmp(oid, none, MASTER_ID_BYTES) || *count >= 16) continue;
+            memcpy(ids + *count * MASTER_ID_BYTES, oid, MASTER_ID_BYTES);
+            cars[*count] = (uint8_t)(h < SES_MAX_NODES ? lv->start.car[h] : -1);
+            for (int q = 0; q < n; q++) if (human_gold[q] == h) winners |= 1u << *count;
+            (*count)++;
+        }
+    *lvl = (uint8_t)winners;
+    *rnd = (uint8_t)(winners >> 8);
+    w = ids + *count * MASTER_ID_BYTES;
+    memcpy(w, cars, *count); w += *count;
+    int sent = winners ? friends_send(MASTER_RECORD, m, (int)(w - m)) : 0;
+    fprintf(stderr, "stats: %s the Versus Tournament's end: %d players, winners %04x\n", sent ? "sent" : "not sent", *players, winners);
+}
 static void net_stats_report(int team)
 {
     const LobbyView *lv = lobby_view(netplay_lobby());
@@ -18270,8 +18321,11 @@ static void net_stats_report(int team)
         if (v.why) fprintf(stderr, "stats: not reported (%s)\n", v.why);
         return;
     }
+    if (trun.versus && versus_podium == 2) { fprintf(stderr, "stats: not reported (the podium round)\n"); return; }
     uint8_t m[1200], *w = m, key[8]; /* (the key: the same on every machine, the match's seed and its number) */
     for (int k = 0; k < 4; k++) key[k] = (uint8_t)(lv->start.seed >> (8 * k)), key[4 + k] = (uint8_t)(lv->starts >> (8 * k));
+    if (trun.versus) /* (a Versus Tournament's stages and its boss round may share a start: each its own key) */
+        key[7] ^= (uint8_t)((trun.stage + 1) | (stats_duel_b >= 0 ? 0x40 : 0));
     const MatchKill *mk;
     int nk = match_kills(&mk), parts = 1 + (nk + MASTER_REPORT_KILLS_PART - 1) / MASTER_REPORT_KILLS_PART;
     memcpy(w, key, 8); w += 8;
@@ -18319,11 +18373,17 @@ static void net_stats_report(int team)
                 node = n, spect = lobby_player_spectates(&lv->m[n], mc->human - lv->start.first[n]);
             }
         if (spect) continue;
+        int car = mc->car;
+        if (trun.versus && stats_duel_b >= 0) { /* a Versus boss round: only its two (the others sat it out); the boss's
+                                                 * driver in Dark Tooth (the boss rule) */
+            if (mc->human != stats_duel_w && mc->human != stats_duel_b) continue;
+            if (mc->human == stats_duel_b) car = 14;
+        }
         human_of[i] = (uint8_t)mc->human;
         if (!oid || !memcmp(oid, none, MASTER_ID_BYTES)) continue; /* (a guest: no stats) */
         memcpy(w, oid, MASTER_ID_BYTES); w += MASTER_ID_BYTES;
         int tm = vp_team_of_human(mc->human);
-        *w++ = (uint8_t)mc->human; *w++ = (uint8_t)node; *w++ = (uint8_t)mc->car; *w++ = (uint8_t)(tm < 0 ? 0xFF : tm);
+        *w++ = (uint8_t)mc->human; *w++ = (uint8_t)node; *w++ = (uint8_t)car; *w++ = (uint8_t)(tm < 0 ? 0xFF : tm);
         *w++ = rank_of[i];
         *w++ = (uint8_t)(team >= 0 ? tm == team : results_winner == mc);
         *w++ = (uint8_t)mc->kills; *w++ = (uint8_t)(mc->kills >> 8);
@@ -18455,6 +18515,7 @@ static int battle_results(int result, int mode)
         if (survival_on) net_record_send(0, 0, result == 3 ? vp_survival_round() : vp_survival_round() - 1, result == 3,
                                          vp_survival_seconds());
         else net_stats_report(team);
+        stats_duel_w = stats_duel_b = -1; /* (the boss round's: its report only) */
     }
     if (results_skip) return 0; /* (a custom tournament's stage: counted, no screen) */
     if (trun.versus) { /* a Versus Tournament's stage: the standings a while, then on (no choices: every machine the same) */
@@ -18463,12 +18524,15 @@ static int battle_results(int result, int mode)
             int mn = vs_rows(mr, 32), mst[32], med[32];
             vs_standing_order(mr, mn, mst);
             vs_medals(mr, mn, mst, med);
+            int gold[32], ng = 0;
             for (int q = 0; q < mn; q++) {
                 if (mr[q].human >= 0) stat_add(mr[q].human, STAT_VERSUS_PLAYED, 1);
                 if (mr[q].human >= 0 && med[q])
                     stat_add(mr[q].human, med[q] == 1 ? STAT_VERSUS_GOLD : med[q] == 2 ? STAT_VERSUS_SILVER : STAT_VERSUS_BRONZE, 1);
+                if (mr[q].human >= 0 && med[q] == 1) gold[ng++] = mr[q].human;
             }
             feats_flush();
+            if (netplay_in_match() && netplay_lobby()) net_versus_send(gold, ng); /* (v1.1.0: the website's tournaments won) */
         }
         uint64_t until = SDL_GetTicks() + (versus_final_on() ? VS_FINAL_MS : VS_RESULTS_MS);
         results_no_choices = 1;
