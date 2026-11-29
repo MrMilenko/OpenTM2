@@ -3,7 +3,7 @@
  * on the rules each report carries, so a changed game can't call an Unranked match Ranked). Header only and on its own
  * (no game headers): tools/master builds it too.
  *
- * The user's rules (2026-11-28): Ranked needs 3 or more machines, no computer cars, no mod cars and a public server.
+ * The user's rules (2026-11-28): Ranked needs 3 or more machines, no computer cars, no mod cars and a public internet server (LAN: Unranked).
  * Length (lives, kills, time, points) is always fine; taking something away from everyone (health pickups, an energy
  * attack, hazards) stays Ranked with a tag; adding or multiplying something (infinite ammo, a roulette, refills, more
  * ammo, other specials, pickup weapons off, pickups faster or slower, a secret energy attack on) makes it Unranked. Gun Game, Co-op and Survival are
@@ -36,6 +36,7 @@ typedef struct {
     uint8_t mod_cars;          /* a mod car can be picked (or is in) */
     uint8_t mod_arena;
     uint8_t private_server;
+    uint8_t lan;               /* a LAN server (Unranked: the user's 2026-11-28; the masters may not even see it) */
     uint8_t weapons;           /* bit per pickup weapon: on (7) */
     uint8_t ammo[7];           /* per pickup weapon */
     uint8_t refill_any;        /* any weapon auto-refills */
@@ -70,11 +71,13 @@ static inline RankedVerdict ranked_judge(const RankedRules *r)
         if (r->machines < 2) RK_NO("FEWER THAN 2 MACHINES");
         if (r->mod_cars) RK_NO("MOD CARS");
         if (r->private_server) RK_NO("PRIVATE SERVER");
+        if (r->lan) RK_NO("LAN GAME");
         v.table = RANK_RECORDS;
         return v;
     }
     if (r->mode == RK_MODE_GUN_GAME) RK_NO("GUN GAME");
     if (r->private_server) RK_NO("PRIVATE SERVER");
+    if (r->lan) RK_NO("LAN GAME");
     if (r->machines < 3) RK_NO("FEWER THAN 3 MACHINES");
     if (r->cpus) RK_NO("COMPUTER CARS");
     if (r->mod_cars) RK_NO("MOD CARS");

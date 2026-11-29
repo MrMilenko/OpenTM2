@@ -2985,6 +2985,9 @@ static int net_ranked_rules(RankedRules *r)
     for (int i = 0; i < lobby_mods_count(); i++) r->mod_cars |= lobby_mods_get(i)->kind == MOD_CHARACTER;
     r->mod_arena = ns->match.arena >= ARENA_MOD_BASE;
     r->private_server = ns->visibility != 0;
+    static int test_net = -1; /* tests: TM2PC_TEST_RANKED_NET=1 judges a LAN test server as an internet one */
+    if (test_net < 0) test_net = getenv("TM2PC_TEST_RANKED_NET") != NULL;
+    r->lan = (uint8_t)(net_lan && !test_net);
     r->weapons = (uint8_t)t->weapons;
     for (int w = 0; w < 7; w++) r->ammo[w] = (uint8_t)t->ammo[w], r->refill_any |= t->refill[w] != 0;
     r->infinite = (uint8_t)t->infinite;

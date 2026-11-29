@@ -35,6 +35,8 @@ int main(void)
     r = base(); r.cpus = 1; expect("a computer car", r, RANK_NONE, "COMPUTER CARS", 0);
     r = base(); r.mod_cars = 1; expect("mod cars", r, RANK_NONE, "MOD CARS", 0);
     r = base(); r.private_server = 1; expect("private", r, RANK_NONE, "PRIVATE SERVER", 0);
+    r = base(); r.lan = 1; expect("LAN", r, RANK_NONE, "LAN GAME", 0);
+    r = base(); r.kind = RK_SURVIVAL; r.lan = 1; expect("survival on LAN", r, RANK_NONE, "LAN GAME", 0);
     r = base(); r.energy |= RK_ENERGY_VOLLEY; expect("Minion's volley", r, RANK_NONE, "SECRET ENERGY ATTACKS", 0);
     r = base(); r.energy |= RK_ENERGY_NAPALM; expect("napalm energy", r, RANK_NONE, "SECRET ENERGY ATTACKS", 0);
     r = base(); r.weapons &= ~4; expect("a weapon pickup off", r, RANK_NONE, "WEAPON PICKUPS OFF", 0);
