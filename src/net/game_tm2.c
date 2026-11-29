@@ -868,6 +868,8 @@ enum { LAG_MAX = 4096, LAG_PACKET = 2600 };
 static struct LagPacket { uint32_t due; int from, n; uint8_t b[LAG_PACKET]; } *lagq; /* (made on the first one held) */
 static int lag_n, lag_on = -1;
 static uint32_t lag_ms, jitter_ms, loss_pct, lag_seed = 2463534242u;
+static uint32_t lag_node[SES_MAX_NODES]; /* TM2PC_NET_LAG_NODES=a,b,c...: each node's one way to the internet (ms): a packet
+                                          * from node j held a = mine + j's, so where the host is matters (players' pings) */
 static uint32_t spike_ms, spike_every_ms, spike_for_ms; /* (TM2PC_NET_SPIKE=ms,every_s,for_s: that much more for for_s seconds of
                                                        * every every_s: a connection hiccuping, the host deciding's tests) */
 static uint32_t lag_rand(void) { lag_seed ^= lag_seed << 13; lag_seed ^= lag_seed >> 17; lag_seed ^= lag_seed << 5; return lag_seed; }
@@ -881,14 +883,25 @@ static void net_in(int from, const uint8_t *data, int len)
         if (getenv("TM2PC_NET_SPIKE") && sscanf(getenv("TM2PC_NET_SPIKE"), "%u,%u,%u", &sm, &se, &sf) == 3 && se)
             spike_ms = sm, spike_every_ms = se * 1000, spike_for_ms = sf * 1000;
         lag_seed ^= (uint32_t)SDL_GetTicksNS();
-        lag_on = lag_ms || jitter_ms || loss_pct || spike_ms;
+        int any_node = 0;
+        if (getenv("TM2PC_NET_LAG_NODES")) {
+            const char *q = getenv("TM2PC_NET_LAG_NODES");
+            for (int k = 0; k < SES_MAX_NODES && *q; k++) {
+                lag_node[k] = (uint32_t)atoi(q);
+                any_node |= lag_node[k] != 0;
+                q += strcspn(q, ",");
+                if (*q) q++;
+            }
+        }
+        lag_on = lag_ms || jitter_ms || loss_pct || spike_ms || any_node;
     }
     if (lag_on) {
         if (loss_pct && lag_rand() % 100 < loss_pct) return;
         if (!lagq) lagq = malloc(sizeof *lagq * LAG_MAX);
         if (lagq && lag_n < LAG_MAX && len <= LAG_PACKET) {
             struct LagPacket *q = &lagq[lag_n++];
-            q->due = now_ms() + lag_ms + (jitter_ms ? lag_rand() % (jitter_ms + 1) : 0) +
+            q->due = now_ms() + lag_ms + (ng.node >= 0 && ng.node < SES_MAX_NODES ? lag_node[ng.node] : 0) +
+                     (from >= 0 && from < SES_MAX_NODES ? lag_node[from] : 0) + (jitter_ms ? lag_rand() % (jitter_ms + 1) : 0) +
                      (spike_ms && now_ms() % spike_every_ms < spike_for_ms ? spike_ms : 0);
             q->from = from;
             q->n = len;
