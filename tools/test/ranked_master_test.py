@@ -203,6 +203,25 @@ try:
     check('a restart keeps the players (same keys and ratings)',
           {p['player']: p['tables']['main']['rating'] for p in again['players']} ==
           {p['player']: p['tables']['main']['rating'] for p in players['players']})
+    # 9. the cheat checks: impossible numbers refused (flagged); the same three players 15 times in a day, flagged
+    before = again_r['totals']['matches']
+    bad = [player(ids[0], 0, 0, 7, 0xFF, 1, 1, 300, 0, 300), player(ids[1], 1, 1, 8, 0xFF, 2, 0, 0, 1, 50),
+           player(ids[2], 2, 2, 9, 0xFF, 3, 0, 0, 1, 20)]
+    for i in (0, 1, 2):
+        for part in reports(b'MATCHBAD', rules(), bad, []):
+            send(sock, i, REPORT, part)
+    for m in range(15):
+        rep = reports(b'GROUP%03d' % m, rules(), pl, kills)
+        for i in (0, 1, 2):
+            for part in rep:
+                send(sock, i, REPORT, part)
+        time.sleep(0.05)
+    time.sleep(1.5)
+    flags = (WORK / 'tm2_flags.log').read_text(encoding='utf-8') if (WORK / 'tm2_flags.log').exists() else ''
+    after = json.loads((WORK / 'tm2_ranked.json').read_text(encoding='utf-8'))['totals']['matches']
+    check('impossible numbers: refused and flagged', 'impossible numbers' in flags and after == before + 15)
+    check('the same players 15 times in a day: flagged once, with their wins', flags.count('15 ranked matches together') == 1 and
+          'Alpha' in flags and '15 wins' in flags)
 finally:
     master.kill()
     print('master said:', master.stderr.read().strip().replace('\n', ' | ')[:1500])

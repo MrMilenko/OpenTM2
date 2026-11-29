@@ -238,6 +238,68 @@ static int arena_index(const uint8_t *name, int mod)
     return narenas++;
 }
 static uint32_t u16(const uint8_t *p) { return (uint32_t)(p[0] | p[1] << 8); }
+/* ---- the cheat checks (the plan's pattern flags): written to tm2_flags.log for the owner to look at, never acted on by
+ * themselves; impossible numbers refuse the match outright ---- */
+static void flag(const char *fmt, const char *what)
+{
+    char path[1100];
+    snprintf(path, sizeof path, "%stm2_flags.log", path_dir);
+    FILE *f = fopen(path, "a");
+    if (f) { fprintf(f, "%lld ", (long long)time(NULL)); fprintf(f, fmt, what); fputc('\n', f); fclose(f); }
+    fprintf(stderr, "ranked: flagged: "); fprintf(stderr, fmt, what); fputc('\n', stderr);
+}
+enum { GROUPS = 256, GROUP_SPAN_S = 24 * 3600, GROUP_FLAG_AT = 15 };
+static struct { uint64_t key; int64_t since; int n, flagged; uint8_t ids[16][MASTER_ID_BYTES]; uint32_t wins[16]; int ids_n; } groups[GROUPS];
+static void group_check(const uint8_t *pl, int count) /* the same players again and again: a group's ranked matches in a day */
+{
+    int order[16];
+    for (int i = 0; i < count; i++) order[i] = i;
+    for (int i = 1; i < count; i++) /* (by id: the same group whatever the order) */
+        for (int j = i; j > 0 && memcmp(pl + order[j] * MASTER_REPORT_PLAYER_BYTES, pl + order[j - 1] * MASTER_REPORT_PLAYER_BYTES,
+                                        MASTER_ID_BYTES) < 0; j--) { int t = order[j]; order[j] = order[j - 1]; order[j - 1] = t; }
+    uint64_t key = 1469598103934665603ull;
+    for (int i = 0; i < count; i++) for (int k = 0; k < MASTER_ID_BYTES; k++) key = (key ^ pl[order[i] * MASTER_REPORT_PLAYER_BYTES + k]) * 1099511628211ull;
+    int64_t now = (int64_t)time(NULL);
+    int g = -1, oldest = 0;
+    for (int i = 0; i < GROUPS; i++) {
+        if (groups[i].n && groups[i].key == key) g = i;
+        if (groups[i].since < groups[oldest].since) oldest = i;
+    }
+    if (g < 0 || now - groups[g].since > GROUP_SPAN_S) { /* (a new day of it) */
+        g = g < 0 ? oldest : g;
+        memset(&groups[g], 0, sizeof groups[g]);
+        groups[g].key = key, groups[g].since = now, groups[g].ids_n = count;
+        for (int i = 0; i < count; i++) memcpy(groups[g].ids[i], pl + order[i] * MASTER_REPORT_PLAYER_BYTES, MASTER_ID_BYTES);
+    }
+    groups[g].n++;
+    for (int i = 0; i < count; i++) if (pl[order[i] * MASTER_REPORT_PLAYER_BYTES + 13]) groups[g].wins[i]++;
+    if (groups[g].n < GROUP_FLAG_AT || groups[g].flagged) return;
+    groups[g].flagged = 1;
+    char what[600] = "";
+    for (int i = 0; i < groups[g].ids_n; i++) {
+        char k[9], label[64];
+        int named;
+        player_key(groups[g].ids[i], k);
+        player_label(groups[g].ids[i], label, sizeof label, &named);
+        snprintf(what + strlen(what), sizeof what - strlen(what), "%s%s (%s) %u wins", i ? ", " : "", label, k, groups[g].wins[i]);
+    }
+    flag("the same players, %s: 15 ranked matches together within a day (win trading or farming?)", what);
+}
+static int numbers_possible(const uint8_t *pl, int count, int nk) /* 0: impossible numbers (the match refused) */
+{
+    uint32_t kills = 0, deaths = 0;
+    for (int i = 0; i < count; i++) {
+        const uint8_t *e = pl + i * MASTER_REPORT_PLAYER_BYTES;
+        uint32_t k = u16(e + 14), d = u16(e + 16), dmg = (uint32_t)(e[18] | e[19] << 8 | e[20] << 16 | (uint32_t)e[21] << 24);
+        if (k > 255 || d > 255 || dmg > 1000000) return 0;
+        kills += k, deaths += d;
+    }
+    (void)nk;
+    /* (the listed players' kills of each other can't pass every death in the match: their deaths and the guests' and
+     * computer cars' (not listed) are at least the kills of listed victims, so a sum of kills far over every death
+     * counted, plus a computer car or guest each, is made up) */
+    return kills <= deaths + 64;
+}
 static uint32_t u32(const uint8_t *p) { return (uint32_t)(p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24); }
 static void apply(const uint8_t *p, const uint8_t *kb, int nk)
 {
@@ -250,6 +312,8 @@ static void apply(const uint8_t *p, const uint8_t *kb, int nk)
     }
     int t = v.table - RANK_MAIN, vi = version_index(p + O_VER), count = p[O_COUNT];
     const uint8_t *pl = p + O_PLAYERS;
+    if (!numbers_possible(pl, count, nk)) { flag("a report with impossible numbers refused (%s)", vers[vi]); return; }
+    group_check(pl, count);
     for (int i = 0; i < count; i++) {
         int car = pl[i * MASTER_REPORT_PLAYER_BYTES + 10];
         if (car == 13 || car == 14) v.tags |= RT_BOSS_CARS;
