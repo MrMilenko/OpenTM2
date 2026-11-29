@@ -106,6 +106,7 @@ the alias, with the same key and numbers.
   "format": 2,
   "updated": 1795000000,
   "since": "v1.1.0",
+  "ranked_min": 10,
   "live": {"players_online": 23, "servers_open": 4, "players_in_servers": 11},
   "totals": {"matches": 1520, "players": 140, "kills": 22000, "deaths": 23100, "damage": 4100000},
   "versions": ["v1.1.0", "v1.1.1"],
@@ -131,6 +132,7 @@ the alias, with the same key and numbers.
 
 | field | meaning |
 |---|---|
+| `ranked_min` | The matches in a table a player needs for a rank there (the leaderboards' minimum). |
 | `live` | Right now: profiles online in the game, internet servers listed, players inside those servers. |
 | `totals` | Every ranked match since `since`: matches, players with at least one, and the kills, deaths and damage. |
 | `cars`, `attacks`, `tags` | Names for the numbers in the rows (car indices as in format 1; attack numbers below). |

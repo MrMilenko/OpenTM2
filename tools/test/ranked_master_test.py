@@ -154,7 +154,7 @@ try:
     time.sleep(1.5)
     ranked = json.loads((WORK / 'tm2_ranked.json').read_text(encoding='utf-8'))
     players = json.loads((WORK / 'tm2_players.json').read_text(encoding='utf-8'))
-    check('format 2', ranked['format'] == 2 and players['format'] == 2)
+    check('format 2, ranked after 10 matches', ranked['format'] == 2 and players['format'] == 2 and ranked['ranked_min'] == 10)
     check('three matches counted (1, 4, 5)', ranked['totals']['matches'] == 3)
     rows = {(r['car'], r['standard']): r for r in ranked['car_rows'] if r['table'] == 'main'}
     check('Roadkill: 3 picks, 1 win (standard 2, boss match 1)',

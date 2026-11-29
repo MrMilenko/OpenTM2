@@ -687,7 +687,8 @@ static void write_ranked(uint32_t now)
         for (int t = 0; t < TABLES; t++) any |= rp[i].t[t].matches != 0;
         players += any;
     }
-    fprintf(f, "{\n \"format\": 2,\n \"updated\": %lld,\n \"since\": \"v1.1.0\",\n", (long long)time(NULL));
+    fprintf(f, "{\n \"format\": 2,\n \"updated\": %lld,\n \"since\": \"v1.1.0\",\n \"ranked_min\": %d,\n", (long long)time(NULL),
+            MIN_RANKED); /* (the leaderboards' minimum: the website's "ranked after N matches") */
     fprintf(f, " \"live\": {\"players_online\": %d, \"servers_open\": %d, \"players_in_servers\": %d},\n", online, servers, in_servers);
     fprintf(f, " \"totals\": {\"matches\": %llu, \"players\": %d, \"kills\": %llu, \"deaths\": %llu, \"damage\": %llu},\n",
             (unsigned long long)tot.matches, players, (unsigned long long)tot.kills, (unsigned long long)tot.deaths, (unsigned long long)tot.damage);
