@@ -7872,7 +7872,12 @@ static void draw_lobby_screen(const View *v, int sel, int online)
         char up[48];
         snprintf(up, sizeof up, "%s", net_server.name);
         upper(up);
-        snprintf(s, sizeof s, "%s   %s", up, net_lan ? "LAN" : "ONLINE");
+        char rk[64]; /* v1.1.0's stats: RANKED, UNRANKED or RECORDS beside the server's name (the user's 2026-11-28: the
+                      * orange line up top); the why (or the table) under the card */
+        net_ranked_line(rk, sizeof rk);
+        const char *word = !rk[0] ? "" : !strncmp(rk, "UNRANKED", 8) ? "   UNRANKED" : !strncmp(rk, "RECORDS", 7) ? "   RECORDS"
+                           : "   RANKED";
+        snprintf(s, sizeof s, "%s   %s%s", up, net_lan ? "LAN" : "ONLINE", word);
         lettering();
         text_draw(v->c, s, X(v, 620 + e) - text_width(s, S(v, 11)), Y(v, 16), S(v, 11), COPPER);
         plain_text();
@@ -7956,9 +7961,9 @@ static void draw_lobby_screen(const View *v, int sel, int online)
         nl++;
     }
     if (online) snprintf(head[nh++], sizeof head[0], "PLAYERS: %d OF %d", humans, net_room());
-    if (online && nh < 8) { /* v1.1.0's stats: whether the next match counts (the user's: seen before it starts) */
+    if (online && nh < 8) { /* v1.1.0's stats: why the next match doesn't count, or its own table (plain RANKED: only up top) */
         net_ranked_line(head[nh], sizeof head[0]);
-        if (head[nh][0]) nh++;
+        if (head[nh][0] && strcmp(head[nh], "RANKED")) nh++;
     }
     if (online && net_server.fixed_cpus && net_server.game == NET_GAME_CHALLENGE) snprintf(head[nh++], sizeof head[0], "COMPUTER CARS: %d", net_server.fixed_cpus);
     int gh = LB_BOTTOM - LB_TOP;
