@@ -1468,7 +1468,7 @@ void netplay_friends_peek(void) /* (ui/options.c: Network Play's first pages, be
     else friends_identity(NULL, NULL, NULL);
     friends_masters(netplay_master_known() ? net_masters() : "", net_loopback());
 }
-void netplay_masters_changed(void) { friends_setup(); } /* (Online Services: another list) */
+void netplay_masters_changed(void) { friends_setup(); } /* (Online Settings: another list) */
 void netplay_internet(int on) { internet = on || getenv("TM2PC_NET_INTERNET"); friends_setup(); } /* (tests: always) */
 static void use_master(void)
 {

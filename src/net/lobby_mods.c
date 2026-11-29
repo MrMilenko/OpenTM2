@@ -334,7 +334,7 @@ void lobby_mods_download(long limit)
     limit_bytes = limit;
     if (limit > 0 && total_bytes > limit) {
         char t[160];
-        snprintf(t, sizeof t, "%.1f MB, over your download limit (Online Services)", total_bytes / 1048576.0);
+        snprintf(t, sizeof t, "%.1f MB, over your download limit (Online Settings)", total_bytes / 1048576.0);
         fail(t);
         return;
     }

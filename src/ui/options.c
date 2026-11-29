@@ -376,7 +376,7 @@ static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDE
                                                     "DRIVERS", "TEAMS", "WEAPONS AND PICKUPS", "ENERGY ATTACKS", "PICKUPS",
                                                     "ARENA HAZARDS", "NETWORK PLAY", "PASSWORD", "SURVIVAL", "CUSTOMIZE HUD", "LOBBY", "JUGGERNAUT", "GUN GAME", "HUNTED", "KING OF THE HILL", "TEAMS", "STATS", "CUSTOM TOURNAMENT", "CPU DRIVERS",
                                                     "ONLINE", "SERVERS", "FILTERS", "HOST SERVER", "CO-OP TOURNAMENT", "VERSUS TOURNAMENT",
-                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SERVICES", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS"};
+                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS"};
 /* Where O goes back to from each page (the main page closes the pages). */
 static const PageId page_parent[PAGE_COUNT] = {
     PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_AUDIO, PAGE_CONTROLS, PAGE_MAIN, PAGE_PROFILES,
@@ -653,7 +653,7 @@ static void net_named(int kind, const char *text); /* (below: Network Play) */
 static int game_type_name_done(void)
 {
     if (naming.game_type >= 4 && naming.game_type <= 9) { /* Network Play: a chat line, the server's name, its address, a
-                                                           * friend code; Online Services: the master servers */
+                                                           * friend code; Online Settings: the master servers */
         net_named(naming.game_type, naming.text);
         naming.active = 0;
         return 1;
@@ -1201,7 +1201,7 @@ static Row *add_choice(const char *label, const char *desc, int (*get)(int), voi
     return r;
 }
 
-/* Online Services: the profile's name on the website's stats (v1.1.0; profile/profile.c), off until the player says */
+/* Online Settings: the profile's name on the website's stats (v1.1.0; profile/profile.c), off until the player says */
 void netplay_masters_changed(void); /* net/game_tm2.c */
 static void ui_stats_ask(void); /* (below, with QUIT OPENTM2?: the website stats' question, once) */
 static int get_stats_name(int arg) { (void)arg; return profile_stats_name() == 1; }
@@ -1211,7 +1211,7 @@ static void set_stats_name(int arg, int v)
     profile_set_stats_name(v);
     netplay_masters_changed(); /* (the masters told now: the ID packet's flag) */
 }
-/* Online Services: the mods' download limit ([network] mod_download_limit, MB; 0 none) */
+/* Online Settings: the mods' download limit ([network] mod_download_limit, MB; 0 none) */
 enum { MOD_LIMITS = 8 };
 static const int mod_limit_mb[MOD_LIMITS] = {10, 25, 50, 100, 250, 500, 1000, 0};
 static const char *const mod_limit_values[MOD_LIMITS] = {"10 MB", "25 MB", "50 MB", "100 MB", "250 MB", "500 MB", "1 GB", "NO LIMIT"};
@@ -2840,7 +2840,7 @@ static void net_named(int kind, const char *text) /* the name grid's: 4 a chat l
         fprintf(stderr, "network: the server's password %s\n", text[0] ? "set" : "cleared");
         return;
     }
-    if (kind == 8) { /* the master servers (Online Services): kept in tm2pc.ini, used from now on */
+    if (kind == 8) { /* the master servers (Online Settings): kept in tm2pc.ini, used from now on */
         void netplay_masters_changed(void);
         snprintf(settings_masters, sizeof settings_masters, "%s", text);
         settings_save_section("network");
@@ -4486,7 +4486,7 @@ static int net_action(int act, int arg)
     case ACT_NET_BACK:
         net_pl_edit_end();
         return NET_BACK;
-    case ACT_NET_MODS_GET: /* the server's mods: download them (up to the limit in Online Services) */
+    case ACT_NET_MODS_GET: /* the server's mods: download them (up to the limit in Online Settings) */
         lobby_mods_download(settings_mod_download_mb > 0 ? settings_mod_download_mb * 1048576L : 0);
         return NET_REBUILD;
     case ACT_NET_LEAVE:
@@ -4709,7 +4709,7 @@ static void build(PageId page)
         if (from_title)
             add_page("Movies", PAGE_MOVIE_LIST, "The intro, every ending you have earned, and the credits.");
         add_page("Stats", PAGE_STATS, "Every profile's counts: kills, deaths, wins and more.");
-        add_page("Online Services", PAGE_ONLINE, "Your player ID (your friend code), and the master servers online play uses.");
+        add_page("Online Settings", PAGE_ONLINE, "Your player ID (your friend code), and the master servers online play uses.");
         if (*settings_pc_version()) add_page("Game discs", PAGE_DISCS, "The discs the menu pictures are made from: choose them again (the game restarts into its setup).");
         else add_page("Game discs", PAGE_DISCS, "Recommended: add the 1997 PC version (its disc image or folder) for menu pictures twice as sharp. The game restarts into its setup.");
         rows[row_count - 1].text = *settings_pc_version() ? "PS1 + PC" : "PS1 ONLY";
@@ -4822,7 +4822,7 @@ static void build(PageId page)
     case PAGE_FRIENDS:
         friends_rows();
         break;
-    case PAGE_ONLINE: { /* Online Services: your player ID, the master servers */
+    case PAGE_ONLINE: { /* Online Settings: your player ID, the master servers */
         static char code[12], list_text[24], list_desc[600];
         uint8_t id[MASTER_ID_BYTES], secret[MASTER_SECRET_BYTES];
         add(ROW_HEADER, "Your player ID", NULL);
@@ -9577,7 +9577,7 @@ static int run(PageId start)
                     scroll = 0;
                 } else if ((r->act >= ACT_NET_MODE && r->act <= ACT_NET_BACK) ||
                            (r->act >= ACT_FRIEND_ADD && r->act <= ACT_NET_PASSWORD)) { /* Network Play's menus (and Friends,
-                    * Online Services and a server's mods, listed after ACT_UPDATE / ACT_SETUP: they never got here before) */
+                    * Online Settings and a server's mods, listed after ACT_UPDATE / ACT_SETUP: they never got here before) */
                     if (r->act == ACT_NET_GAME) net_game_from = (int)page; /* (the game's pages: back to here at the end) */
                     int to = net_action(r->act, r->arg);
                     if (to >= 0) { /* a page opened (its way back: this one, or the one given) */
@@ -17383,7 +17383,7 @@ void ui_quit_ask(void)
     fprintf(stderr, "escape: asking to quit\n");
 }
 /* The first time a signed-in profile goes online (the internet pages): its name on the website's stats, or an alias
- * (the user's 2026-11-28: off unless the player says; Options > Online Services changes it later). The same box */
+ * (the user's 2026-11-28: off unless the player says; Options > Online Settings changes it later). The same box */
 static void ui_stats_ask(void)
 {
     if (qp_open) return;
@@ -17465,7 +17465,7 @@ int ui_quit_frame(void) /* 1: quit now */
         text_draw(&qb, t2, X(&v, 320) - text_width(t2, ts) / 2, text_top_for_center(Y(&v, by + 42), ts), ts, TITLE);
         plain_text();
         int ss = S(&v, 9);
-        const char *sub = "NO: AN ALIAS INSTEAD. CHANGE IT IN ONLINE SERVICES.";
+        const char *sub = "NO: AN ALIAS INSTEAD. CHANGE IT IN ONLINE SETTINGS.";
         text_draw(&qb, sub, X(&v, 320) - text_width(sub, ss) / 2, text_top_for_center(Y(&v, by + 62), ss), ss, PALE);
         lettering();
     }
