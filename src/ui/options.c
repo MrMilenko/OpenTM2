@@ -30,6 +30,7 @@
 #include "mods/mods.h"
 #include "mods/mod_arena.h"
 #include "net/lobby_mods.h"
+#include "net/ranked.h"
 #include "vplus/vplus.h"
 #include "vplus/podium.h"
 #include "music/music.h"
@@ -2898,6 +2899,7 @@ typedef struct {
     int tour_level;                             /* Co-op Tournament: the level it starts at (a saved one's; 0 or 1: level 1) */
     int tour_custom;                            /* Co-op Tournament: a custom one (vt, vt_arena, vt_enemies its stages) */
     int lag_wait;                               /* the host's Laggy players (0 PLAY ON, 1 WAIT): the lobby shows it */
+    int visibility;                             /* the host's Public (0) or Private (1): a private server is Unranked */
 } NetSettings;
 _Static_assert(sizeof(NetSettings) <= LOBBY_SETTINGS_MAX, "the settings sent fit the lobby's");
 /* the playlist's vote, over the match's end (net_vote_overlay): the host's round, its cards, the winner; every player
@@ -2956,6 +2958,76 @@ static int net_driver_ok(int car)
     int game = lobby_is_host(l) ? net_server.game : ns ? ns->game : -1;
     return !gt || game != NET_GAME_CHALLENGE || battle_driver_allowed(gt, car);
 }
+/* v1.1.0's online stats: the server's rules as the next match will have them, for ranked_judge (net/ranked.h), from the
+ * settings the host sends (the host's own view holds them too, so every machine judges the same). 0: none yet */
+static int net_ranked_rules(RankedRules *r)
+{
+    Lobby *l = netplay_lobby();
+    if (!l) return 0;
+    const LobbyView *v = lobby_view(l);
+    if (v->settings_len != (int)sizeof(NetSettings)) return 0;
+    const NetSettings *ns = (const NetSettings *)v->settings;
+    const GameType *t = &ns->type;
+    memset(r, 0, sizeof *r);
+    r->kind = ns->game == NET_GAME_TOURNAMENT ? RK_COOP : ns->game == NET_GAME_SURVIVAL ? RK_SURVIVAL
+              : ns->game == NET_GAME_VERSUS ? RK_VERSUS : RK_CHALLENGE;
+    r->mode = ns->game == NET_GAME_VERSUS ? RK_MODE_LAST_CAR : (uint8_t)t->mode; /* (Versus: Last Car Standing stages) */
+    int humans = 0;
+    for (int k = 0; k < SES_MAX_NODES; k++) /* (a machine of spectators only: not in the match) */
+        if (v->m[k].present && v->m[k].count && !lobby_node_watches(&v->m[k], k, lobby_host_node(l)))
+            humans += v->m[k].count, r->machines++;
+    if (ns->game == NET_GAME_CHALLENGE || ns->game == NET_GAME_VERSUS) { /* the computer cars: CPU only, then CPU / Open
+                                                                         * in the room the players leave (as net_launch) */
+        int fixed = ns->game == NET_GAME_VERSUS ? (ns->vt_enemies[0] < 0 ? 0 : ns->vt_enemies[0]) : ns->fixed_cpus;
+        int room = ns->max_players < 16 - fixed ? ns->max_players : 16 - fixed, fill = room - humans;
+        r->cpus = (uint8_t)(fixed + (fill < 0 ? 0 : fill > ns->bots ? ns->bots : fill));
+    }
+    for (int i = 0; i < lobby_mods_count(); i++) r->mod_cars |= lobby_mods_get(i)->kind == MOD_CHARACTER;
+    r->mod_arena = ns->match.arena >= ARENA_MOD_BASE;
+    r->private_server = ns->visibility != 0;
+    r->weapons = (uint8_t)t->weapons;
+    for (int w = 0; w < 7; w++) r->ammo[w] = (uint8_t)t->ammo[w], r->refill_any |= t->refill[w] != 0;
+    r->infinite = (uint8_t)t->infinite;
+    r->roulette = (uint8_t)(t->roulette != 0);
+    r->energy = (uint8_t)t->energy;
+    r->health = (uint8_t)t->health, r->turbo = (uint8_t)t->turbo, r->pickup_respawn = (uint8_t)t->pickup_respawn;
+    r->specials = (uint8_t)t->specials, r->special_recharge = (uint8_t)t->special_recharge;
+    r->special_pickups = (uint8_t)t->special_pickups, r->special_ammo = (uint8_t)t->special_ammo;
+    const MatchSetup *m = &ns->match; /* (the match's own Drivers and arena switches over the game type's: rules_set) */
+    r->hazards = (uint8_t)(m->rules_set ? m->hazards : t->hazards);
+    r->destructibles = (uint8_t)(m->rules_set ? m->destructibles : t->destructibles);
+    r->falloff = (uint8_t)(m->rules_set ? m->falloff : t->falloff);
+    r->drivers = (uint16_t)(m->rules_set ? m->drivers : t->drivers);
+    r->mines = (uint8_t)t->mines;
+    r->teams = (uint8_t)(ns->teams >= 2);
+    r->jugg_health = (uint8_t)(t->jugg_health > 255 ? 255 : t->jugg_health), r->jugg_full_heal = (uint8_t)t->jugg_full_heal;
+    r->jugg_weapon = (uint8_t)(t->jugg_weapon > 255 ? 255 : t->jugg_weapon), r->jugg_ram = (uint8_t)(t->jugg_ram > 255 ? 255 : t->jugg_ram);
+    r->jugg_infinite = (uint8_t)t->jugg_infinite, r->jugg_force = (uint8_t)t->jugg_force, r->jugg_invisible = (uint8_t)t->jugg_invisible;
+    GameType d;
+    battle_type_defaults(&d, t->mode);
+    r->mode_custom = t->hunted_count != d.hunted_count || t->hunted_attack != d.hunted_attack || t->hunted_teams != d.hunted_teams ||
+                     t->koth_move != d.koth_move || t->koth_hills != d.koth_hills || t->koth_spots != d.koth_spots;
+    return 1;
+}
+/* the lobby's line: RANKED, RANKED: <ITS TABLE>, RECORDS COUNT, or UNRANKED: <WHY> */
+static void net_ranked_line(char *out, size_t n)
+{
+    RankedRules r;
+    if (!net_ranked_rules(&r)) { out[0] = 0; return; }
+    RankedVerdict v = ranked_judge(&r);
+    static const char *const tables[] = {"", "RANKED", "RANKED: JUGGERNAUT", "RANKED: HUNTED", "RANKED: KING OF THE HILL",
+                                         "RECORDS COUNT"};
+    if (v.table == RANK_NONE) snprintf(out, n, "UNRANKED: %s", v.why ? v.why : "");
+    else snprintf(out, n, "%s", tables[v.table]);
+    static char said[64]; /* (the log: each change, with the tags) */
+    if (strcmp(said, out)) {
+        snprintf(said, sizeof said, "%s", out);
+        char tags[256] = "";
+        for (int b = 0; b < 14; b++)
+            if (v.tags >> b & 1) snprintf(tags + strlen(tags), sizeof tags - strlen(tags), "%s%s", tags[0] ? ", " : "", ranked_tag_names[b]);
+        fprintf(stderr, "stats: %s (%d machines, %d computer cars)%s%s\n", out, r.machines, r.cpus, tags[0] ? "; tags: " : "", tags);
+    }
+}
 static void net_send_settings(void) /* (host) the game as it is now */
 {
     Lobby *l = netplay_lobby();
@@ -2985,6 +3057,7 @@ static void net_send_settings(void) /* (host) the game as it is now */
     s.voice = net_server.voice;
     s.kill_cam = 1 + (vp_value(VP_FINAL_KILL_CAM) & 3);
     s.lag_wait = net_server.lag_wait;
+    s.visibility = net_server.visibility;
     s.tour_level = net_tour_load_level();
     s.countdown = net_countdown;
     s.story_n = net_story_n;
@@ -7883,6 +7956,10 @@ static void draw_lobby_screen(const View *v, int sel, int online)
         nl++;
     }
     if (online) snprintf(head[nh++], sizeof head[0], "PLAYERS: %d OF %d", humans, net_room());
+    if (online && nh < 8) { /* v1.1.0's stats: whether the next match counts (the user's: seen before it starts) */
+        net_ranked_line(head[nh], sizeof head[0]);
+        if (head[nh][0]) nh++;
+    }
     if (online && net_server.fixed_cpus && net_server.game == NET_GAME_CHALLENGE) snprintf(head[nh++], sizeof head[0], "COMPUTER CARS: %d", net_server.fixed_cpus);
     int gh = LB_BOTTOM - LB_TOP;
     if (online) { /* (the settings' room (the user's): the card, beside it, the rules under it in two columns of 7; the gap to
