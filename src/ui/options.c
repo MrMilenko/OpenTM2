@@ -677,11 +677,12 @@ static void name_delete(void)
 
 #include "vplus/replay.h"
 /* Options > Replays (vplus/replay.c, docs/REPLAYS.md): the files, the one chosen */
-enum { RP_MAX = 128 };
+enum { RP_MAX = 256 };
 static ReplayInfo rp_list[RP_MAX];
 static int replay_back; /* a replay just ended: the title opens Options > Replays */
 static int rp_n, rp_sel = -1;
-static const char *const rp_keep_values[10] = {"10", "20", "30", "40", "50", "60", "70", "80", "90", "100"};
+static const char *const rp_keep_values[20] = {"10", "20", "30", "40", "50", "60", "70", "80", "90", "100",
+                                                "110", "120", "130", "140", "150", "160", "170", "180", "190", "200"};
 static int get_rp_record(int a) { (void)a; return replays_record(); }
 static void set_rp_record(int a, int v) { (void)a; replays_set_record(v); settings_save_section("replays"); }
 static int get_rp_keep(int a) { (void)a; return replays_keep() / 10 - 1; }
@@ -4993,7 +4994,7 @@ static void build(PageId page)
         add_choice("Always record", "On: every match you play, online and offline, is recorded (beta). A match takes a few MB.",
                    get_rp_record, set_rp_record, 0, onoff_values, 2);
         add_choice("Replays kept", "How many recordings are kept: past it the oldest goes. A replay you rename is always kept.",
-                   get_rp_keep, set_rp_keep, 0, rp_keep_values, 10);
+                   get_rp_keep, set_rp_keep, 0, rp_keep_values, 20);
         rp_n = replays_list(rp_list, RP_MAX);
         add(ROW_HEADER, rp_n ? "Recordings" : "No recordings yet", NULL);
         static char rp_label[RP_MAX][64], rp_text[RP_MAX][40], rp_desc[RP_MAX][300];
