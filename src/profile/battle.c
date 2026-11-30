@@ -74,6 +74,8 @@ int battle_type_playable(const GameType *t)
     memset(a.name, 0, sizeof a.name);
     memset(a.desc, 0, sizeof a.desc);
     a.drivers = b.drivers;
+    a.dark_tooth = b.dark_tooth;       /* made: Dark Tooth and Minion as random opponents */
+    a.minion_random = b.minion_random;
     a.weapons = b.weapons;
     memcpy(a.ammo, b.ammo, sizeof a.ammo);
     a.infinite = b.infinite;

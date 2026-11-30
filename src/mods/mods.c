@@ -563,8 +563,17 @@ void mods_set_cpu_characters(int on)
     cpu_characters = on;
     settings_save_section("mods");
 }
+static int cpu_skins = 0; /* random computer drivers wear the skins that are on (Joodeh's 2026-11-30) */
+int mods_cpu_skins(void) { return cpu_skins; }
+void mods_set_cpu_skins(int on)
+{
+    if (cpu_skins == on) return;
+    cpu_skins = on;
+    settings_save_section("mods");
+}
 void mods_ini_key(const char *key, const char *val)
 {
+    if (!SDL_strcasecmp(key, "random_skins")) { cpu_skins = SDL_strcasecmp(val, "off") != 0; return; }
     if (!SDL_strcasecmp(key, "random_characters")) { cpu_characters = SDL_strcasecmp(val, "off") != 0; return; }
     Switch *w = switch_of(key, 1);
     if (w) w->on = SDL_strcasecmp(val, "off") != 0;
@@ -574,6 +583,8 @@ void mods_ini_write(FILE *f)
     fprintf(f, "[mods]\n; random_characters: Random computer drivers include the mod characters that are on (Challenge Match,\n"
                ";   Custom Tournament, Survival; never the game's Tournament): on or off\n");
     fprintf(f, "random_characters = %s\n", cpu_characters ? "on" : "off");
+    fprintf(f, "; random_skins: Random computer drivers can wear the skins that are on (the same places): on or off\n");
+    fprintf(f, "random_skins = %s\n", cpu_skins ? "on" : "off");
     fprintf(f, "; each mod on or off (Options > Mods), by its uid; a mod not listed is on\n");
     for (int i = 0; i < switch_count; i++) {
         const char *name = "";

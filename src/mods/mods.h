@@ -65,6 +65,8 @@ int mods_generation(void);
  * Survival; the game's Tournament never), [mods] random_characters */
 int mods_cpu_characters(void);
 void mods_set_cpu_characters(int on);
+int mods_cpu_skins(void);
+void mods_set_cpu_skins(int on);
 /* Online: a server's mods are on and every other mod is off while it is set (uids: 32 hex digits each, and each one's
  * fingerprint: exactly that version; count of them); NULL clears it (back to Options > Mods). */
 void mods_online_set(const char (*uids)[40], const unsigned long long *fingerprints, int count);

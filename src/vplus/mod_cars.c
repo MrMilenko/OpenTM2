@@ -105,6 +105,14 @@ int mod_character(int i)
         if (mod_car_is_character(k) && mod_car_on(k) && i-- == 0) return k;
     return -1;
 }
+/* a regular car's skins that are on (not its own look), up to max into out: how many (Random computer drivers' looks) */
+int mod_skins_of(int base, int *out, int max)
+{
+    int n = 0;
+    for (int k = FIRST; k < FIRST + mod_cars_count() && n < max; k++)
+        if (mod_car_base(k) == base && !mod_car_is_character(k) && mod_car_on(k)) out[n++] = k;
+    return n;
+}
 /* Select in car select: the next look of the highlighted car (its own, then each of its skins that is on, in order) */
 int mod_next_look(int number)
 {

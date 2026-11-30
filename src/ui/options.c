@@ -1291,6 +1291,8 @@ static int get_ping_assist(int a) { (void)a; return settings_ping_assist != 0; }
 static void set_ping_assist(int a, int v) { (void)a; settings_ping_assist = v != 0; settings_save_section("network"); }
 static int get_cpu_characters(int a) { (void)a; return mods_cpu_characters(); }
 static void set_cpu_characters(int a, int v) { (void)a; mods_set_cpu_characters(v); }
+static int get_cpu_skins(int a) { (void)a; return mods_cpu_skins(); }
+static void set_cpu_skins(int a, int v) { (void)a; mods_set_cpu_skins(v); }
 static int get_mod_on(int i) { const Mod *m = mods_get(i); return m && mod_on(m); } /* Options > Mods */
 static void set_mod_on(int i, int v) { mod_set_on(i, v); }
 
@@ -4915,6 +4917,8 @@ static void build(PageId page)
                                               "New arenas, in every arena list: turn each on or off."};
         add_choice("Mod Cars in Random", "On: Random computer drivers can be mod cars, in Challenge Match, Custom "
                    "Tournament, and Survival.", get_cpu_characters, set_cpu_characters, 0, onoff_values, 2);
+        add_choice("Mod Skins in Random", "On: Random computer drivers can wear the skins that are on, in Challenge Match, "
+                   "Custom Tournament, and Survival.", get_cpu_skins, set_cpu_skins, 0, onoff_values, 2);
         for (int k = 0; k < 3; k++) {
             int n = 0;
             for (int i = 0; i < mods_count(); i++) n += mods_get(i)->kind == kinds[k];
@@ -16318,6 +16322,10 @@ void ui_AiSelect(CPU *c)
     int mod_characters(void), mod_character(int i), netplay_in_match(void);
     int chars = mods_cpu_characters() && !netplay_in_match() ? mod_characters() : 0;
     if (chars > 128) chars = 128;
+    /* the skins that are on, for the Random drivers' looks (Options > Mods' Mod Skins in Random, Joodeh's 2026-11-30;
+     * offline only, as the characters): a random car is its own look or one of its skins, each as likely */
+    int mod_skins_of(int base, int *out, int max); /* vplus/mod_cars.c */
+    int skins_on = mods_cpu_skins() && !netplay_in_match(), skinned[BATTLE_DRIVERS + 1] = {0};
     if (survival_on) { /* random distinct regular cars (and characters), Minion (or Dark Tooth) the last (round 10) */
         int n = mem_r8(&M.cpu, S + 5), used[BATTLE_DRIVERS + 1] = {0}, used_mod[128] = {0};
         for (int h = 0; h < mem_r8(&M.cpu, S + 4) && h < 2; h++) used[mem_r8(&M.cpu, S + 8 + (uint32_t)h) % (BATTLE_DRIVERS + 1)] = 1;
@@ -16331,6 +16339,11 @@ void ui_AiSelect(CPU *c)
                 car = k ? pool[SDL_rand(k)] : 0;
                 if (car >= 0x20) for (int j = 0; j < chars; j++) used_mod[j] |= mod_character(j) == car;
                 else used[car] = 1;
+                int looks[32], nl = skins_on && car >= 0 && car < 0x20 ? mod_skins_of(car, looks, 32) : 0;
+                if (nl) { /* (a car once a run: its own look or a skin, the same textures' room) */
+                    int pick = SDL_rand(nl + 1);
+                    if (pick < nl) car = looks[pick];
+                }
             }
             guest_call(GA(0x80137854u), S, (uint32_t)i, (uint32_t)car, 0);
             fprintf(stderr, "survival: car %d is %s\n", i + 1, car_label(car));
@@ -16414,7 +16427,7 @@ void ui_AiSelect(CPU *c)
             for (int pass = 0; pass < 3 && !k; pass++) { /* allowed and new; allowed; any of the 12 (full: in the match only) */
                 for (int cc = 0; cc < pool_cars; cc++)
                     if (open[cc] && (pass == 2 ? cc < BATTLE_OPPONENT_CARS : (drivers >> cc) & 1) &&
-                        (full ? used[cc] : pass >= 1 || !used[cc]) && !(cc == TOUR_DARK_TOOTH && used[cc]))
+                        (full ? used[cc] : pass >= 1 || (!used[cc] && !skinned[cc])) && !(cc == TOUR_DARK_TOOTH && used[cc]))
                         pool[k++] = cc;
                 for (int j = 0; j < chars && pass < 2; j++) {
                     int m = mod_character(j) - 0x20;
@@ -16422,6 +16435,15 @@ void ui_AiSelect(CPU *c)
                 }
             }
             car = pool[SDL_rand(k)];
+            int looks[32], nl = skins_on && car >= 0 && car < 0x20 ? mod_skins_of(car, looks, 32) : 0;
+            if (nl) { /* its own look or a skin: a look whose textures are new only while the arena has room for them */
+                int opt[33], no = 0;
+                if (!full || used[car]) opt[no++] = car;
+                for (int j = 0; j < nl; j++)
+                    if (!full || used_mod[looks[j] - 0x20]) opt[no++] = looks[j];
+                if (no) car = opt[SDL_rand(no)];
+                if (car >= 0x20) skinned[mod_car_base(car)] = 1; /* (the car is here: others first, as the plain one) */
+            }
         }
         if (car >= 0x20 && car < 0x20 + 128) {
             types += !used_mod[car - 0x20];

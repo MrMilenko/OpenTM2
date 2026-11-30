@@ -5779,6 +5779,7 @@ int vp_mode_line_wide(void) /* vplus/hud_layout.c: the mode's line is long (Gun 
 {
     return vp_dm() && mode_is(MODE_GUN_GAME);
 }
+static void slot_name(int slot, char *out, size_t n); /* (below, with the kill feed) */
 static int mode_status(int p, char *out, size_t n)
 {
     if (!vp_dm()) return 0;
@@ -5824,7 +5825,11 @@ static int mode_status(int p, char *out, size_t n)
     int h = slot_human(special_slot), k = slot_ai(special_slot);
     if (special_slot < 0) snprintf(out, n, "NO %s", what);
     else if (h == p) snprintf(out, n, "%s: YOU", what);
-    else if (h >= 0) snprintf(out, n, "%s: PLAYER %d", what, h + 1);
+    else if (h >= 0) { /* their name (online: their username; Joodeh's showed PLAYER 4) */
+        char nm[24];
+        slot_name(special_slot, nm, sizeof nm);
+        snprintf(out, n, "%s: %s", what, nm);
+    }
     else snprintf(out, n, "%s: %s", what, type_names[(mem_r32(&M.cpu, AI_REC(k < 0 ? 0 : k) + 0x30) >> 4) & 15]);
     return 1;
 }
