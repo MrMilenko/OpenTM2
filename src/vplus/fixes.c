@@ -1332,6 +1332,9 @@ void vp_InstallImage(CPU *c) /* assetInstallImage(buf, group) */
 {
     uint32_t ra = c->r[31];
     if (ra >= SESSION_LOAD_START && ra < SESSION_LOAD_END && c->r[4] != LOAD_BASE && car_model_last) c->r[4] = car_model_last;
+    if (mem_r32(c, c->r[4]) != 0x50535844u) /* (not an image: the game's exit(-1) next; the log says which, 16 players' 2026-11-30) */
+        fprintf(stderr, "install image: not an image at %08X (%08X %08X; group %d, from %08X, the last car model %08X)\n",
+                c->r[4], mem_r32(c, c->r[4]), mem_r32(c, c->r[4] + 4), (int)c->r[5], ra, car_model_last);
     F_80120EF4_orig(c);
 }
 

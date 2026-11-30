@@ -4325,6 +4325,12 @@ static int net_host_start(void)
             for (int q = 0; q < humans; q++) taken |= q != h && cars[q] == car;
             if (!taken && random_car_ok(car) && net_driver_ok(car)) cars[h] = (int8_t)car; /* (one the Drivers rows allow) */
         }
+        /* more players than drivers (16 players, 14 or 15 drivers): one that is taken already, as two players may pick one
+         * (before: none, the car -1, and a 16-player match crashed or quit as it loaded: the event tests, 2026-11-30) */
+        for (int tries = 0; tries < 64 && cars[h] < 0; tries++) {
+            int car = (int)SDL_rand(roster_n());
+            if (random_car_ok(car) && net_driver_ok(car)) cars[h] = (int8_t)car;
+        }
     }
     if (net_server.game == NET_GAME_TOURNAMENT && net_tour_loading && !net_tour_save_loaded()) { /* (LOAD, a gray slot) */
         char line[160];
