@@ -1370,8 +1370,14 @@ static int mod_arenas(int *out) /* their indexes (mods_get) */
         if (mods_get(j)->kind == MOD_ARENA && mods_get(j)->ok && mod_on(mods_get(j))) out[n++] = j;
     return n;
 }
+/* a server listing's arena (the browser): a mod arena's value is its place in the host's list of arena mods, not this
+ * machine's (Sage's: another server shown on Sage's own mod arena, its name and card): LISTED_MOD_ARENA, "MOD ARENA"
+ * and no card, until joined (the lobby has the server's list) */
+enum { LISTED_MOD_ARENA = -2 };
+static int listed_arena(int v) { return v >= ARENA_MOD_BASE ? LISTED_MOD_ARENA : v; }
 static const char *arena_name(int v) /* a match's arena value, by name ("?": a mod arena not here) */
 {
+    if (v == LISTED_MOD_ARENA) return "MOD ARENA";
     if (v >= 0 && v < BATTLE_ARENAS + 1 + BATTLE_SECRET_ARENAS) return arena_values[v];
     int idx[ARENA_MODS_MAX], n = mod_arenas(idx), k = v - ARENA_MOD_BASE;
     if (k < 0 || k >= n) return "?";
@@ -3656,7 +3662,7 @@ static void net_browser_rows(void)
         snprintf(text[i], sizeof text[i], "%d/%d%s", s->players, s->max, s->locked ? " LOCKED" : npals ? " FRIENDS" :
                  s->ranked == 1 ? " RANKED" : "");
         snprintf(desc[i], sizeof desc[i], "%s on %s. Host %s, %d ms%s.%s%s%s", net_game_values[s->game],
-                 s->arena ? arena_name(s->arena) : "random arenas", s->host, s->ping, s->mods ? ", with mods" : "",
+                 s->arena ? arena_name(listed_arena(s->arena)) : "random arenas", s->host, s->ping, s->mods ? ", with mods" : "",
                  npals ? " Friends here: " : "", pals, npals > 2 ? "..." : "");
         add_page(s->name, s->players < s->max ? PAGE_ACTION : PAGE_NONE, desc[i]);
         Row *last = &rows[row_count - 1];
@@ -7596,7 +7602,7 @@ static void draw_server_browser(const View *v, int sel)
         if (sv->locked) draw_lock(v, X(v, 186) - S(v, 6), cy, S(v, 12), COPPER); /* a password */
         if (sv->game == NET_GAME_TOURNAMENT) /* (its level: "LEVEL 3") */
             snprintf(s, sizeof s, "%s", sv->type && !strncmp(sv->type, "LEVEL ", 6) ? sv->type : "LEVEL 1");
-        else snprintf(s, sizeof s, "%s", sv->arena ? arena_name(sv->arena) : "RANDOM");
+        else snprintf(s, sizeof s, "%s", sv->arena ? arena_name(listed_arena(sv->arena)) : "RANDOM");
         sb_cell(v, s, 242, 92, cy, ss, ink);
         snprintf(s, sizeof s, "%s", sv->game == NET_GAME_CHALLENGE ? battle_mode_names[sv->mode % MODE_COUNT] : net_game_values[sv->game]);
         upper(s);
@@ -7626,7 +7632,7 @@ static void draw_server_browser(const View *v, int sel)
     draw_fill(v->c, X(v, SB_TX), Y(v, dy), S(v, SB_TW), S(v, dh), panel, 200);
     draw_fill(v->c, X(v, SB_TX), Y(v, dy), S(v, SB_TW), t, line, 255);
     if (hl) {
-        draw_arena_box(v, hl->arena, SB_TX + 12, dy + 10, 148, 111);
+        draw_arena_box(v, listed_arena(hl->arena), SB_TX + 12, dy + 10, 148, 111);
         lettering();
         snprintf(s, sizeof s, "%s", hl->name);
         upper(s);
@@ -7643,7 +7649,7 @@ static void draw_server_browser(const View *v, int sel)
             snprintf(l[nl++], sizeof l[0], "LEVEL: %s OF 8", hl->type && !strncmp(hl->type, "LEVEL ", 6) ? hl->type + 6 : "1");
         else if (hl->type) snprintf(l[nl++], sizeof l[0], "GAME TYPE: %s", hl->type);
         if (hl->game != NET_GAME_TOURNAMENT) /* (a co-op tournament's arenas are its levels, in order: no one arena) */
-            snprintf(l[nl++], sizeof l[0], "ARENA: %s", hl->arena ? arena_name(hl->arena) : "RANDOM");
+            snprintf(l[nl++], sizeof l[0], "ARENA: %s", hl->arena ? arena_name(listed_arena(hl->arena)) : "RANDOM");
         snprintf(l[nl++], sizeof l[0], "PLAYERS: %d OF %d%s", hl->players, hl->max, hl->locked ? ", PASSWORD" : "");
         if (hl->ranked) snprintf(l[nl++], sizeof l[0], "%s", hl->ranked == 1 ? "RANKED" : "UNRANKED"); /* (v1.1.0's stats) */
         static const char *const regions[][2] = {{"NA", "NORTH AMERICA"}, {"SA", "SOUTH AMERICA"}, {"EU", "EUROPE"},
