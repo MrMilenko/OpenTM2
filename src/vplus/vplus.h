@@ -76,6 +76,7 @@ typedef enum {
     VP_BAL_PICKUP_PASS,     /* every shot passes pickups (the ricochet bomb trapped by one by a wall: decomp request 124, portBalance2 bit 0) */
     VP_BAL_AI_LAVA,         /* computer cars (Minion too) burn in lava as players do (decomp request 131, portBalance2 bit 4) */
     VP_PARIS_SIGN,          /* Paris's hidden password sign: its arrows in the right order (Gibbers's painting) */
+    VP_BAL_HELD_SHIELD,     /* a car held by Mr. Slam's claw or caught in Twister's tornado can raise its shield (fixes.c vp_EnergyAttack) */
     VP_COUNT
 } VpChangeId;
 

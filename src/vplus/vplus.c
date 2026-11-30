@@ -31,7 +31,7 @@ const VpChangeId vp_menu_order[VP_COUNT] = {
     VP_PAUSE_QUIT_BOOM, VP_AXEL_EYES, VP_WARTHOG_TRIM, VP_PARIS_SIGN, VP_LA_QUAKE_FINALE, VP_TASER_LOW, VP_CAMERA_WALLS,
     VP_STEADY_SHADOW, VP_GLACIER_FIRE,
     VP_LIVES_PER_LEVEL, VP_COOP_SPECTATE, VP_NO_ROUND_RESTARTS, VP_SPAWN_SPACING, VP_AI_UNJAM, VP_BAL_PICKUPS, VP_BAL_MISSILES,
-    VP_BAL_GUNS, VP_BAL_GUN_RANGE, VP_BAL_SHIELD, VP_BAL_MINES, VP_BAL_FREEZE, VP_BAL_RICOCHET, VP_BAL_PICKUP_PASS, VP_BAL_AI_LAVA,
+    VP_BAL_GUNS, VP_BAL_GUN_RANGE, VP_BAL_SHIELD, VP_BAL_HELD_SHIELD, VP_BAL_MINES, VP_BAL_FREEZE, VP_BAL_RICOCHET, VP_BAL_PICKUP_PASS, VP_BAL_AI_LAVA,
     VP_BAL_ROADKILL, VP_BAL_TWISTER, VP_BAL_AXEL, VP_BAL_SHADOW, VP_BAL_HAMMERHEAD, VP_BAL_OUTLAW2, VP_BAL_GRIMM, VP_BAL_GRASSHOPPER,
     VP_BAL_THUMPER, VP_BAL_SLAM, VP_BAL_MINION,
 };
@@ -90,6 +90,8 @@ const VpChange vp_changes[VP_COUNT] = {
         "Fire missiles do 10 damage and homing missiles 7, as in the later games (originally 7 and 10)." },
     [VP_BAL_SHIELD] = { "bal_shield", "No wasted shield", VP_CAT_BALANCING,
         "Casting the shield while one is already up is refused and costs nothing (originally it took the energy)." },
+    [VP_BAL_HELD_SHIELD] = { "bal_held_shield", "Shield when grabbed", VP_CAT_BALANCING,
+        "A car held by Mr. Slam's claw or caught in Twister's tornado can still raise its shield (originally only now and then)." },
     [VP_BAL_MINES] = { "bal_mines", "Permanent mines", VP_CAT_BALANCING,
         "Mines stay until something drives over them. Each driver keeps at most 5: a 6th removes their oldest." },
     [VP_BAL_FREEZE] = { "bal_freeze", "Freeze diminishing returns", VP_CAT_BALANCING,

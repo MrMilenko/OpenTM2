@@ -1540,8 +1540,28 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
         }
     }
     uint32_t car = c->r[4];
+    static int test_held = -1; /* (tests: TM2PC_TEST_HELD_SHIELD=1, a player held or caught asks for the shield each step) */
+    if (test_held < 0) test_held = getenv("TM2PC_TEST_HELD_SHIELD") != NULL;
+    if (test_held && (c->r[5] & 0xFF) && mem_r8(c, car + 0xA9) && (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2)) &&
+        !mem_r8(c, car + 0xAA)) {
+        mem_w8(c, car + 0x7D4, 103);
+        mem_w8(c, car + 0xEC, 1);
+    }
     int human = (c->r[5] & 0xFF) != 0, asked = human && mem_r8(c, car + 0xEC), rear = mem_r8(c, car + 0x7CD);
+    /* a player held by Mr. Slam's claw (state.f1D +0xB9) or caught in a tornado (state.f16 +0xB2) may raise the shield:
+     * both freeze the car (state.frozen +0xA9) for 60 ticks, and the game throws a frozen car's energy attack away, so
+     * the shield worked only once the freeze ran out mid-grab (players' "inconsistent", 2026-11-30). Their freeze is
+     * lifted for this call only (case 103 never reads it; the hold goes on); an ice freeze (+0x168) or a dead car not */
+    int netplay_in_match(void);
+    int held = asked && (netplay_in_match() || vp_on(VP_BAL_HELD_SHIELD)) && (int8_t)mem_r8(c, car + 0x7D4) == 103 &&
+               mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) && !mem_r16(c, car + 0x168) &&
+               (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2));
+    if (held) mem_w8(c, car + 0xA9, 0);
     F_801046FC_orig(c);
+    if (held) mem_w8(c, car + 0xA9, 1);
+    if (held && test_held) /* (tests: a shield raised while held) */
+        fprintf(stderr, "controls: shield while %s: %s at VBlank %llu\n", mem_r8(c, car + 0xB9) ? "held by the claw" : "in a tornado",
+                mem_r8(c, car + 0xAA) ? "up" : "not up", (unsigned long long)M.vblanks);
     static int dbg = -1; /* (tests: TM2PC_MOVE_DEBUG, an energy attack fired behind: the rear fire flag taken by the launch) */
     if (dbg < 0) dbg = getenv("TM2PC_MOVE_DEBUG") != NULL;
     if (dbg && asked && rear && !mem_r8(c, car + 0xEC))
