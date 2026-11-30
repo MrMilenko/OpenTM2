@@ -417,6 +417,22 @@ static void play_frame(uint64_t frame)
         return;
     }
     if (frame == 0) return;
+    { /* the speed: R2 faster (1x, 2x, 4x), L2 slower (to half): the viewer's own pad */
+        extern int rt_speed; /* main.c */
+        static uint16_t prev = 0xFFFF;
+        uint16_t pad = (uint16_t)~M.pad_buttons[0], pressed = (uint16_t)(pad & ~prev);
+        prev = pad;
+        int was = rt_speed;
+        if (pressed & 0x0200) rt_speed = rt_speed >= 400 ? 400 : rt_speed * 2;
+        if (pressed & 0x0100) rt_speed = rt_speed <= 50 ? 50 : rt_speed / 2;
+        if (rt_speed != was) {
+            fprintf(stderr, "replay: speed %d%%\n", rt_speed);
+            char t[24];
+            snprintf(t, sizeof t, rt_speed == 50 ? "SPEED 1/2" : "SPEED %dX", rt_speed / 100);
+            void vp_net_notice(const char *t); /* vplus/fixes.c: the message line's notice */
+            vp_net_notice(t);
+        }
+    }
     uint32_t v[16][4], hash;
     uint8_t set[16][4];
     uint64_t done = frame - 1; /* (the frame just ended: its cars against the recorded) */
@@ -459,6 +475,7 @@ static void play_report(void)
 {
     if (!P.on || P.ended == 2 || P.checked < 2) return; /* (a menu frame before it played: not its end) */
     P.ended = 2;
+    { extern int rt_speed; rt_speed = 100; } /* (the results at their own pace) */
     play_rules(0);
     fprintf(stderr, "replay: the battle over: %llu frames checked, %s\n", (unsigned long long)(P.checked > 0 ? P.checked - 1 : 0),
             P.parted ? "it differed" : "every frame as recorded");
