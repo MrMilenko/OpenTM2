@@ -18136,7 +18136,8 @@ static void scoreboard_frame(void)
             draw_fill(&sb, X(&v, bx), Y(&v, by), S(&v, bw), S(&v, bh), panel, 255);
             draw_fill(&sb, X(&v, bx), Y(&v, by), S(&v, bw), S(&v, 1.5f) > 1 ? S(&v, 1.5f) : 1, line, 255);
             lettering();
-            const char *legend[5] = {mode == 4 ? "FREECAM" : mode == 3 ? "CINEMATIC" : "SPECTATING",
+            int replay_playing(void); /* vplus/replay.c: a replay, its own word */
+            const char *legend[5] = {mode == 4 ? "FREECAM" : mode == 3 ? "CINEMATIC" : replay_playing() ? "REPLAY" : "SPECTATING",
                                      CROSS " = NEXT", CIRCLE " = BACK", /* (every camera: the free camera back to the chase) */
                                      mode == 4 ? SQUARE " = CHASE CAM" : mode == 3 ? (wp < 0 ? SQUARE " = FREECAM" : SQUARE " = CHASE CAM") : SQUARE " = CINEMATIC",
                                      TRIANGLE " = HIDE"};

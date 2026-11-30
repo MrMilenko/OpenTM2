@@ -443,7 +443,8 @@ uint32_t replay_input(int kind, int player, uint32_t live)
     if (f < P.first || f >= P.first + P.n) return live;
     const PFrame *pf = &P.fr[f - P.first];
     uint32_t v = (pf->mask >> (4 * player + kind) & 1) ? pf->v[4 * player + kind] : live;
-    if (kind == 0) v |= 0x0008u;
+    if (kind == 0) v = (v | 0x0008u) & (live | ~0x0008u); /* (Start: the viewer's own, never the recording's: the pause menu,
+                                                            * photo mode) */
     return v;
 }
 static void play_check(void)

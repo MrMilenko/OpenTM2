@@ -3548,9 +3548,10 @@ int vp_watching(int player) /* player watching in split screen (their banner): 0
     if (player < 0 || player > 3 || !wv[player].on || wv[player].hide >= 2 || one_view()) return 0; /* (one view: vp_spectating's) */
     return 1 + wv[player].cinema;
 }
-static int watch_eligible_human(int p, int o) /* player o, for view p's player to watch: driving */
+int replay_playing(void); /* vplus/replay.c */
+static int watch_eligible_human(int p, int o) /* player o, for view p's player to watch: driving (a replay: its own too) */
 {
-    return o >= 0 && o < CARS_HUMANS_MAX && o != humans_of_slot(p) && (int)mem_r32(&M.cpu, GA(0x80181014u)) > o && !vp_player_out(o) &&
+    return o >= 0 && o < CARS_HUMANS_MAX && (o != humans_of_slot(p) || replay_playing()) && (int)mem_r32(&M.cpu, GA(0x80181014u)) > o && !vp_player_out(o) &&
            !mem_r8(&M.cpu, HUMAN_REC(o) + 0x9C);
 }
 /* The chase camera of a player watching, put on the car watched at once (carSetViewMode 7: its position the watched
@@ -3779,8 +3780,20 @@ static void cam_watch_check(void) /* a watching chase camera far from the car wa
         watch_snap(v, "far from it");
     }
 }
+/* A replay (vplus/replay.c): the viewer's cameras are the watching's (X / O the next / the one before, every player and
+ * computer car; Square chase, cinematic, the free camera; Triangle the HUD), from its first frame on the recording
+ * player's own car. Only the view: the cars' state is the replay's */
+static void replay_watch(void)
+{
+    if (!replay_playing() || !feats_in_battle() || killcam_replaying) return;
+    if (wv[0].on) return;
+    int own = humans_view_human(0);
+    watch_begin_view(0, own);
+    if (own >= 0 && own < CARS_HUMANS_MAX && !mem_r8(&M.cpu, HUMAN_REC(own) + 0x9C)) wv[0].human = own; /* (their own car first) */
+}
 static void watch_frame(void) /* the delayed starts of watching */
 {
+    replay_watch();
     watcher_frame();
     /* a view watching: its record's view on the car watched (7) every step, re-runs too. The record's camera bytes are
      * rolled back with the state (and a host state brings the host's), the watch (wv[]) is this machine's alone: a
