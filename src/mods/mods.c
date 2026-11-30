@@ -441,9 +441,22 @@ static void check_across(void)
     for (int i = 0; i < count; i++) {
         Mod *m = &mods[i];
         if (!m->id[0]) continue;
-        for (int k = 0; k < i; k++)
-            if (!strcmp(mods[k].id, m->id) && !strcmp(mods[k].uid, m->uid))
-                problem(m, "the same mod as %s (id and uid): keep one", mods[k].dir);
+        for (int k = 0; k < i; k++) {
+            if (!m->ok || !m->uid[0] || strcmp(mods[k].uid, m->uid)) continue;
+            /* (the uid is what a mod is: its switch, a profile's progress, online. A copied folder keeps it, a new id
+             * or not: the copy needs a uid of its own, or the two are one mod to the game) */
+            const char *other = mods[k].dir; /* (its folder's name: ".../mods/skins/<name>/") */
+            size_t len = strlen(other);
+            const char *name = other + len;
+            if (name > other) name--; /* (the slash at the end) */
+            while (name > other && name[-1] != '/' && name[-1] != '\\') name--;
+            int name_len = (int)(other + len - name) - (len ? 1 : 0);
+            if (name_len > 40) name_len = 40; /* (why: 120 letters) */
+            if (!strcmp(mods[k].id, m->id))
+                problem(m, "the same mod as %.*s (id and uid): keep one", name_len, name);
+            else
+                problem(m, "the same uid as %.*s, a copied folder? Make a new mod with OpenTM2.exe --new-mod", name_len, name);
+        }
         char req[200];
         snprintf(req, sizeof req, "%s", m->requires);
         for (char *t = strtok(req, ", "); t; t = strtok(NULL, ", "))
