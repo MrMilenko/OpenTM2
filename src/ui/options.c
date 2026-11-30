@@ -394,7 +394,7 @@ typedef enum { PAGE_MAIN, PAGE_GAMEPLAY, PAGE_VIDEO, PAGE_AUDIO, PAGE_CONTROLS, 
                PAGE_BATTLE_MODE, PAGE_BATTLE_DRIVERS, PAGE_BATTLE_TEAMS, PAGE_BATTLE_WEAPONS, PAGE_BATTLE_ENERGY,
                PAGE_BATTLE_PICKUPS, PAGE_BATTLE_HAZARDS, PAGE_NETWORK, PAGE_PASSWORD, PAGE_SURVIVAL, PAGE_HUD, PAGE_LOBBY, PAGE_BATTLE_JUGG, PAGE_BATTLE_GUN, PAGE_BATTLE_HUNTED, PAGE_BATTLE_KOTH, PAGE_MATCH_TEAMS, PAGE_STATS, PAGE_CUSTOM_TOUR, PAGE_TOUR_DRIVERS,
                PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_FILTERS, PAGE_NET_HOST, PAGE_NET_TOUR, PAGE_NET_VERSUS, PAGE_NET_SERVER,
-               PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_MOD_LIST, PAGE_COUNT } PageId;
+               PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_MOD_LIST, PAGE_REPLAYS, PAGE_REPLAY, PAGE_COUNT } PageId;
 #define NET_PAGE(p) ((p) == PAGE_NETWORK || ((p) >= PAGE_NET_MODE && (p) <= PAGE_NET_PLAYER))
 #define BATTLE_PAGE(p) ((p) >= PAGE_BATTLE_TYPES && (p) <= PAGE_BATTLE_HAZARDS)
 static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDEO", "AUDIO", "CONTROLS", "VANILLA PLUS",
@@ -404,7 +404,7 @@ static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDE
                                                     "DRIVERS", "TEAMS", "WEAPONS AND PICKUPS", "ENERGY ATTACKS", "PICKUPS",
                                                     "ARENA HAZARDS", "NETWORK PLAY", "PASSWORD", "SURVIVAL", "CUSTOMIZE HUD", "LOBBY", "JUGGERNAUT", "GUN GAME", "HUNTED", "KING OF THE HILL", "TEAMS", "STATS", "CUSTOM TOURNAMENT", "CPU DRIVERS",
                                                     "ONLINE", "SERVERS", "FILTERS", "HOST SERVER", "CO-OP TOURNAMENT", "VERSUS TOURNAMENT",
-                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS"};
+                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS", "REPLAYS", "REPLAY"};
 /* Where O goes back to from each page (the main page closes the pages). */
 static const PageId page_parent[PAGE_COUNT] = {
     PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_AUDIO, PAGE_CONTROLS, PAGE_MAIN, PAGE_PROFILES,
@@ -415,7 +415,7 @@ static const PageId page_parent[PAGE_COUNT] = {
     PAGE_BATTLE, PAGE_MAIN, PAGE_TOURNAMENT, PAGE_CUSTOM_TOUR,
     PAGE_NETWORK, PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_MODE, PAGE_NET_HOST, PAGE_NET_HOST, PAGE_NET_MODE, PAGE_NET_HOST,
     PAGE_NET_SERVER, PAGE_LOBBY, PAGE_NET_SERVER, PAGE_NET_MODE, PAGE_MAIN, PAGE_MAIN, PAGE_NET_SERVER, PAGE_MAIN, PAGE_LOBBY,
-    PAGE_MOVIE_LIST, PAGE_MAIN, PAGE_MODS,
+    PAGE_MOVIE_LIST, PAGE_MAIN, PAGE_MODS, PAGE_MAIN, PAGE_REPLAYS,
 };
 enum { PAGE_NONE = -1, PAGE_MOVIES = -2, PAGE_ACTION = -3 }; /* ROW_PAGE targets that are not pages here (PAGE_ACTION: the row's act) */
 
@@ -467,7 +467,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE,
        ACT_GT_DESC, ACT_SURVIVAL_START, ACT_RECHECK_PADS, ACT_LOBBY_CAR, ACT_LOBBY_EDIT, ACT_LOBBY_QUIT, ACT_TOUR_START,
        ACT_NET_MODE, ACT_NET_REFRESH, ACT_NET_JOIN, ACT_NET_NAME, ACT_NET_GAME, ACT_NET_CREATE, ACT_NET_SAY, ACT_NET_START,
        ACT_NET_LEAVE, ACT_NET_PL_ADD, ACT_NET_PL_REMOVE, ACT_NET_PLAYER, ACT_NET_CAR, ACT_NET_KICK, ACT_NET_VOTEKICK, ACT_NET_MAKE_HOST,
-       ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME,
+       ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME, ACT_RP_WATCH, ACT_RP_RENAME, ACT_RP_DELETE,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
        ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_NET_MODS_GET, ACT_NET_PASSWORD }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
 static void lobby_cpu_remove(void);
@@ -675,6 +675,16 @@ static void name_delete(void)
     if (n == 1) naming.caps = 1;
 }
 
+#include "vplus/replay.h"
+/* Options > Replays (vplus/replay.c, docs/REPLAYS.md): the files, the one chosen */
+enum { RP_MAX = 128 };
+static ReplayInfo rp_list[RP_MAX];
+static int rp_n, rp_sel = -1;
+static const char *const rp_keep_values[10] = {"10", "20", "30", "40", "50", "60", "70", "80", "90", "100"};
+static int get_rp_record(int a) { (void)a; return replays_record(); }
+static void set_rp_record(int a, int v) { (void)a; replays_set_record(v); settings_save_section("replays"); }
+static int get_rp_keep(int a) { (void)a; return replays_keep() / 10 - 1; }
+static void set_rp_keep(int a, int v) { (void)a; replays_set_keep((v + 1) * 10); settings_save_section("replays"); }
 static GameType edit_gt;              /* the game type being edited (saved by its Save) */
 static int edit_index = -1;           /* its place among the profile's, or -1 (new) */
 
@@ -690,6 +700,19 @@ static int game_type_name_done(void)
     }
     if (naming.game_type == 3) {
         snprintf(edit_gt.desc, sizeof edit_gt.desc, "%s", naming.text);
+        naming.active = 0;
+        return 1;
+    }
+    if (naming.game_type == 10) { /* a replay's name (Options > Replays): renamed, it is kept for good */
+        if (rp_sel < 0 || rp_sel >= rp_n) { naming.active = 0; return 1; }
+        if (!replay_rename(rp_list[rp_sel].file, naming.text)) {
+            naming.message = "Letters, digits and spaces: a name no other replay has.";
+            return 0;
+        }
+        fprintf(stderr, "replays: %s renamed %s\n", rp_list[rp_sel].file, naming.text);
+        rp_n = replays_list(rp_list, RP_MAX);
+        rp_sel = -1;
+        for (int i = 0; i < rp_n; i++) if (!SDL_strcasecmp(rp_list[i].name, naming.text)) rp_sel = i;
         naming.active = 0;
         return 1;
     }
@@ -4920,6 +4943,7 @@ static void build(PageId page)
         add_page("Vanilla Plus", PAGE_VPLUS, "Every change this port makes, each one switchable.");
         if (from_title)
             add_page("Movies", PAGE_MOVIE_LIST, "The intro, every ending you have earned, and the credits.");
+        add_page("Replays", PAGE_REPLAYS, "Beta: your recorded matches. Watch one, rename it to keep it, or delete it.");
         add_page("Stats", PAGE_STATS, "Every profile's counts: kills, deaths, wins and more.");
         add_page("Online Settings", PAGE_ONLINE, "Your player ID (your friend code), and the master servers online play uses.");
         if (*settings_pc_version()) add_page("Game discs", PAGE_DISCS, "The discs the menu pictures are made from: choose them again (the game restarts into its setup).");
@@ -4962,6 +4986,49 @@ static void build(PageId page)
         }
         add_page("Leave the server", PAGE_ACTION, "Back to Network Play, without the server's mods.");
         rows[row_count - 1].act = ACT_NET_LEAVE;
+        break;
+    }
+    case PAGE_REPLAYS: { /* the settings, then each replay (newest first) */
+        add_choice("Always record", "On: every match you play, online and offline, is recorded (beta). A match takes a few MB.",
+                   get_rp_record, set_rp_record, 0, onoff_values, 2);
+        add_choice("Replays kept", "How many recordings are kept: past it the oldest goes. A replay you rename is always kept.",
+                   get_rp_keep, set_rp_keep, 0, rp_keep_values, 10);
+        rp_n = replays_list(rp_list, RP_MAX);
+        add(ROW_HEADER, rp_n ? "Recordings" : "No recordings yet", NULL);
+        static char rp_label[RP_MAX][64], rp_text[RP_MAX][40], rp_desc[RP_MAX][300];
+        for (int i = 0; i < rp_n; i++) {
+            const ReplayInfo *ri = &rp_list[i];
+            int yy, mo, dd, hh, mi;
+            static const char *const months[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+            if (!ri->named && sscanf(ri->date, "%d-%d-%d %d:%d", &yy, &mo, &dd, &hh, &mi) == 5 && mo >= 1 && mo <= 12)
+                snprintf(rp_label[i], sizeof rp_label[i], "%s %d, %d, %d:%02d %s", months[mo - 1], dd, yy, hh % 12 ? hh % 12 : 12, mi,
+                         hh < 12 ? "AM" : "PM"); /* (the American way: Nov 30, 2026, 3:32 PM) */
+            else snprintf(rp_label[i], sizeof rp_label[i], "%s", ri->named ? ri->name : ri->date);
+            snprintf(rp_text[i], sizeof rp_text[i], "%s", ri->arena >= 0 && ri->arena < 13 ? tournament_arenas[ri->arena] : "");
+            snprintf(rp_desc[i], sizeof rp_desc[i], "%s%s%s, %d battle%s%s%s. %s, version %s%s",
+                     ri->type[0] ? ri->type : "A match", ri->online ? " online" : "", "", ri->battles, ri->battles == 1 ? "" : "s",
+                     ri->result[0] ? ": " : "", ri->result, ri->date, ri->version,
+                     ri->same_version ? "." : ": watch it with that version (GitHub's releases).");
+            add_page(rp_label[i], PAGE_REPLAY, rp_desc[i]);
+            rows[row_count - 1].arg = i;
+            rows[row_count - 1].text = rp_text[i];
+            if (!ri->same_version) rows[row_count - 1].custom = 1; /* (its name dimmed blue: another version's) */
+        }
+        break;
+    }
+    case PAGE_REPLAY: { /* one replay: watch, rename, delete */
+        static char rp_watch_desc[300];
+        const ReplayInfo *ri = rp_sel >= 0 && rp_sel < rp_n ? &rp_list[rp_sel] : NULL;
+        if (!ri) break;
+        snprintf(rp_watch_desc, sizeof rp_watch_desc, ri->same_version ? "Play it again from its start (beta)."
+                 : "Recorded with %s: a replay plays only with the version that made it. Get %s from GitHub's releases.",
+                 ri->version, ri->version);
+        add_page("Watch", ri->same_version ? PAGE_ACTION : PAGE_NONE, rp_watch_desc);
+        rows[row_count - 1].act = ACT_RP_WATCH;
+        add_page("Rename", PAGE_ACTION, "Give it a name. A renamed replay is kept: it is never overwritten.");
+        rows[row_count - 1].act = ACT_RP_RENAME;
+        add_page("Delete", PAGE_ACTION, "Delete this replay (hold X).");
+        rows[row_count - 1].act = ACT_RP_DELETE;
         break;
     }
     case PAGE_MODS: { /* the kinds of mods, a page each (the user's 2026-11-29: a page of ~120 rows held them all) */
@@ -6610,11 +6677,13 @@ static void draw_delete_hold(const View *v)
     static const uint8_t black[3] = {0, 0, 0}, line[3] = {188, 188, 196}, red[3] = {200, 40, 30};
     draw_fill(v->c, 0, 0, v->c->w, v->c->h, black, 170);
     char q[96];
-    snprintf(q, sizeof q, "DELETE %s?", delhold.game_type ? edit_gt.name : profile_name());
+    snprintf(q, sizeof q, "DELETE %s?", delhold.game_type == 2 ? (rp_sel >= 0 && rp_sel < rp_n ? (rp_list[rp_sel].named ? rp_list[rp_sel].name : "THIS REPLAY") : "THIS REPLAY")
+                                        : delhold.game_type ? edit_gt.name : profile_name());
     for (char *c = q; *c; c++) *c = (char)toupper((unsigned char)*c);
     int size = S(v, 28);
     text_draw(v->c, q, X(v, 320) - text_width(q, size) / 2, Y(v, 170), size, WHITE);
-    const char *sub = delhold.game_type ? "The game type is deleted for good."
+    const char *sub = delhold.game_type == 2 ? "The replay is deleted for good."
+                    : delhold.game_type ? "The game type is deleted for good."
                                         : "Its controls and all its progress are deleted for good.";
     int ss = S(v, 16);
     text_draw(v->c, sub, X(v, 320) - text_width(sub, ss) / 2, Y(v, 214), ss, WHITE);
@@ -9572,6 +9641,17 @@ static int run(PageId start)
                 delhold.frames = 0;
                 delhold.since = SDL_GetTicks();
             } else if (delhold.ready && (delhold.frames = (int)(SDL_GetTicks() - delhold.since)) >= DELETE_HOLD &&
+                       delhold.game_type == 2) { /* a replay */
+                if (rp_sel >= 0 && rp_sel < rp_n && replay_delete(rp_list[rp_sel].file))
+                    fprintf(stderr, "replays: deleted %s\n", rp_list[rp_sel].file);
+                rp_sel = -1;
+                delhold.active = 0;
+                closing_sound_now();
+                page = PAGE_REPLAYS;
+                build(page);
+                sel = first_selectable();
+                scroll = 0;
+            } else if (delhold.ready && (delhold.frames = (int)(SDL_GetTicks() - delhold.since)) >= DELETE_HOLD &&
                        delhold.game_type) {
                 if (battle_type_find(battle_match()->game_type, NULL) < 0 ||
                     !SDL_strcasecmp(battle_match()->game_type, battle_user(edit_index)->name))
@@ -9991,6 +10071,23 @@ static int run(PageId start)
                     memset(&delhold, 0, sizeof delhold);
                     delhold.active = 1;
                     delhold.game_type = 1;
+                } else if (r->act == ACT_RP_DELETE) {
+                    memset(&delhold, 0, sizeof delhold);
+                    delhold.active = 1;
+                    delhold.game_type = 2; /* (a replay) */
+                } else if (r->act == ACT_RP_RENAME && rp_sel >= 0 && rp_sel < rp_n) {
+                    name_start(0);
+                    naming.game_type = 10;
+                    naming.max = 40;
+                    snprintf(naming.text, sizeof naming.text, "%s", rp_list[rp_sel].named ? rp_list[rp_sel].name : "");
+                    naming.caps = !naming.text[0];
+                    if (!script) input_new_key();
+                    naming.prev = script ? b : input_pad_buttons();
+                } else if (r->act == ACT_RP_WATCH && rp_sel >= 0 && rp_sel < rp_n) { /* the title starts it (replay_launch) */
+                    replay_select(rp_list[rp_sel].file);
+                    fprintf(stderr, "replays: watching %s\n", rp_list[rp_sel].file);
+                    closing_sound();
+                    open = 0;
                 }
                 dirty = 1;
                 pressed = 0;
@@ -10122,6 +10219,7 @@ static int run(PageId start)
                 opened_from[r->page] = sel;
                 came_from[r->page] = (int)page;
                 if (r->page == PAGE_MOD_LIST) mod_list_kind = r->arg; /* (Options > Mods: the kind chosen) */
+                if (r->page == PAGE_REPLAY) rp_sel = r->arg; /* (Options > Replays: the one chosen) */
                 if (r->page == PAGE_CONTROLS && (page == PAGE_LOBBY_PLAYER || page == PAGE_NET_PLAYER)) { /* a lobby's: that
                                                                      * player's controls; Back to their page, then the lobby */
                     lobby_controls = 1;
@@ -12831,9 +12929,11 @@ void ui_TitleScreen(CPU *c)
     { /* a replay (tests: TM2PC_REPLAY_PLAY): its battle loaded as it was, straight from here (vplus/replay.c) */
         static int replay_tried;
         uint32_t replay_launch(int *players);
+        int replay_pending(void); void replay_pending_clear(void);
         int rp = 1;
-        uint32_t to = !replay_tried && getenv("TM2PC_REPLAY_PLAY") ? replay_launch(&rp) : 0;
-        replay_tried = 1;
+        uint32_t to = !replay_tried && replay_pending() ? replay_launch(&rp) : 0;
+        replay_tried = !getenv("TM2PC_REPLAY_PLAY") ? 0 : 1; /* (tests' file: once; Options > Replays: each one chosen) */
+        replay_pending_clear();
         if (to) {
             play_players = rp;
             battle_live = 1;

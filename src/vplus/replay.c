@@ -450,7 +450,8 @@ static void play_check(void)
 {
     if (P.tried) return;
     P.tried = 1;
-    const char *p = getenv("TM2PC_REPLAY_PLAY");
+    const char *replay_pending_path(void);
+    const char *p = replay_pending_path();
     if (p && play_load(p)) P.on = 1;
 }
 static void play_report(void)
@@ -502,3 +503,101 @@ void replay_stop(void)
     P.on = 0;
 }
 
+
+/* ---- Options > Replays (ui/options.c): the files, newest first; rename, delete, watch ---- */
+#include "vplus/replay.h"
+static int info_read(const char *dir, const char *file, ReplayInfo *o)
+{
+    memset(o, 0, sizeof *o);
+    snprintf(o->file, sizeof o->file, "%s", file);
+    snprintf(o->name, sizeof o->name, "%s", file);
+    char *dot = strrchr(o->name, '.');
+    if (dot) *dot = 0;
+    o->named = strncmp(file, "auto_", 5) != 0;
+    char p[900];
+    snprintf(p, sizeof p, "%s/%s", dir, file);
+    FILE *f = fopen(p, "rb");
+    if (!f) return 0;
+    char magic[8];
+    if (fread(magic, 1, 8, f) != 8 || memcmp(magic, "OTM2RPL1", 8)) { fclose(f); return 0; }
+    for (;;) {
+        int tag = fgetc(f);
+        uint32_t n;
+        if (tag == EOF || fread(&n, 4, 1, f) != 1) break;
+        if (tag == 'H' || tag == 'B' || tag == 'E' || tag == 'T') {
+            uint8_t *b = malloc(n + 1);
+            if (!b || fread(b, 1, n, f) != n) { free(b); break; }
+            b[n] = 0;
+            const char *t = (const char *)b, *v;
+            if (tag == 'H') {
+                if ((v = strstr(t, "version = "))) sscanf(v + 10, "%15s", o->version);
+                if ((v = strstr(t, "date = "))) sscanf(v + 7, "%23[^\n]", o->date);
+                if ((v = strstr(t, "online = "))) o->online = atoi(v + 9);
+            } else if (tag == 'B') {
+                if (!o->battles && (v = strstr(t, "arena = "))) o->arena = atoi(v + 8);
+                o->battles++;
+            } else if (tag == 'T' && n == sizeof(GameType) && !o->type[0]) {
+                snprintf(o->type, sizeof o->type, "%s", ((const GameType *)b)->name);
+            } else if (tag == 'E' && (v = strstr(t, "result = "))) {
+                sscanf(v + 9, "%63[^\n]", o->result);
+            }
+            free(b);
+        } else if (fseek(f, (long)n, SEEK_CUR)) break;
+    }
+    fseek(f, 0, SEEK_END);
+    o->bytes = ftell(f);
+    fclose(f);
+    o->same_version = !strcmp(o->version, update_current());
+    return o->battles > 0;
+}
+static int info_newest_first(const void *a, const void *b)
+{
+    return strcmp(((const ReplayInfo *)b)->date, ((const ReplayInfo *)a)->date);
+}
+int replays_list(ReplayInfo *out, int max)
+{
+    char dir[700];
+    snprintf(dir, sizeof dir, "%sreplays", ui_folder());
+    int n = 0, got = 0;
+    char **names = SDL_GlobDirectory(dir, "*.tm2r", 0, &n);
+    for (int i = 0; names && i < n && got < max; i++)
+        if (info_read(dir, names[i], &out[got])) got++;
+    SDL_free(names);
+    qsort(out, (size_t)got, sizeof *out, info_newest_first);
+    return got;
+}
+static char pending_play[900];
+int replay_pending(void) { return pending_play[0] != 0 || getenv("TM2PC_REPLAY_PLAY") != NULL; }
+void replay_select(const char *file)
+{
+    snprintf(pending_play, sizeof pending_play, "%sreplays/%s", ui_folder(), file);
+    memset(&P, 0, sizeof P); /* (a new one: tried again) */
+}
+const char *replay_pending_path(void) { return pending_play[0] ? pending_play : getenv("TM2PC_REPLAY_PLAY"); }
+void replay_pending_clear(void) { pending_play[0] = 0; }
+/* a new name (letters, digits, spaces, - and _): the file renamed, kept for good (not the recorder's any more); 1 done */
+int replay_rename(const char *file, const char *name)
+{
+    char clean[64];
+    int k = 0;
+    for (const char *c = name; *c && k < (int)sizeof clean - 1; c++)
+        if ((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == ' ' || *c == '-' || *c == '_')
+            clean[k++] = *c;
+    clean[k] = 0;
+    while (k && clean[k - 1] == ' ') clean[--k] = 0;
+    if (!k || !strncmp(clean, "auto_", 5)) return 0;
+    char from[900], to[900];
+    snprintf(from, sizeof from, "%sreplays/%s", ui_folder(), file);
+    snprintf(to, sizeof to, "%sreplays/%s.tm2r", ui_folder(), clean);
+    FILE *t = fopen(to, "rb");
+    if (t) { fclose(t); return 0; } /* (that name taken) */
+    if (!strcmp(from, R.path)) return 0; /* (the one being recorded) */
+    return rename(from, to) == 0;
+}
+int replay_delete(const char *file)
+{
+    char p[900];
+    snprintf(p, sizeof p, "%sreplays/%s", ui_folder(), file);
+    if (!strcmp(p, R.path)) return 0;
+    return remove(p) == 0;
+}
