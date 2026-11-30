@@ -816,6 +816,14 @@ static int axel_eye_entry(int car, int i)
  * (SHELLDB1\CARSEL.TMS, AICARSEL.TMS: the image whose palette is at 768, 25), as the files are read (as Axel's eyes).
  * Found by the strip's own colors, so another texture (a mod's, another disc's) is left alone. */
 enum { WH_PATCH_MAX = 4 * 128 };
+/* Gibbers's painted trim (his Warthog texture: only these 4 rows x 55 columns differ from the disc's), the PS1's 15-bit
+ * colors, rows 84..87, columns 30..84 */
+static const uint16_t wh_trim[4][55] = {
+    {0x0C65, 0x14C7, 0x14C7, 0x18C8, 0x1D0B, 0x14E9, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x1087, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x14E8, 0x14E8, 0x14E8, 0x14E8, 0x14E8, 0x14E8, 0x14E8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8},
+    {0x0C65, 0x14C7, 0x14C7, 0x14C7, 0x14E8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x1087, 0x1087, 0x18C8, 0x1087, 0x1087, 0x1087, 0x1087, 0x1087, 0x18C8, 0x18C8, 0x1087, 0x1087, 0x14C5, 0x1087, 0x1087, 0x1087, 0x1087, 0x1087, 0x1087, 0x1087, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x1CC6, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x14E8, 0x18C8, 0x1CC6, 0x18C8, 0x1CC6, 0x1CC6, 0x18C8, 0x14C5, 0x14C5, 0x14C5, 0x14C5},
+    {0x0C65, 0x14C7, 0x14C7, 0x1086, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x0C65, 0x1086, 0x1044, 0x1044, 0x0C65, 0x0C65, 0x0C65, 0x1044},
+    {0x0C65, 0x14C7, 0x14C7, 0x1087, 0x14C7, 0x0C65, 0x1086, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x18C8, 0x1087, 0x1087, 0x1087, 0x14C7, 0x0C65, 0x1086, 0x14C7, 0x14C7, 0x14C7, 0x1087, 0x18C8, 0x1087, 0x18C8, 0x18C8, 0x18C8, 0x1087, 0x1087, 0x1087, 0x18C8, 0x18C8, 0x1087, 0x14C7, 0x14C7, 0x14C7, 0x14C7, 0x0C65, 0x1086, 0x14C7, 0x14C7, 0x1086, 0x1087, 0x1087, 0x1087, 0x1087},
+};
 static struct { int ready; int n_files; struct { uint32_t lba, n; uint32_t off[WH_PATCH_MAX]; uint8_t val[WH_PATCH_MAX]; } f[3]; } wh;
 static int wh_gray(const uint8_t *clut, int i, int r, int g, int b) /* the palette entry is (r, g, b) give or take a step */
 {
@@ -850,8 +858,26 @@ static void wh_file(const char *iso_name, const char *name, int want_clut_y)
         for (int x = 0; x < 128; x++) {
             if (px[84 * 128 + x] != gray) continue;
             for (int r = 0; r < 4 && n < WH_PATCH_MAX; r++) {
+                /* Gibbers's trim (his painted texture, the user's 2026-11-29: the strip's 55 columns, 30..84) as this
+                 * image's own palette entry nearest each of his colors; outside it, the camo above, never a see-through
+                 * pixel (copied, column 33's left a hole, the ground showing through: Gibbers's report) */
+                int src = (78 + r) * 128 + x, best = -1;
+                if (x >= 30 && x <= 84) {
+                    uint16_t want = wh_trim[r][x - 30];
+                    int wr = want & 31, wg = want >> 5 & 31, wb = want >> 10 & 31, bd = 1 << 30;
+                    for (int i = 0; i < 256; i++) {
+                        uint16_t c = (uint16_t)(clut[i * 2] | clut[i * 2 + 1] << 8);
+                        if (!c) continue; /* (see-through) */
+                        int dr = (c & 31) - wr, dg = (c >> 5 & 31) - wg, db = (c >> 10 & 31) - wb, d = dr * dr + dg * dg + db * db;
+                        if (d < bd) bd = d, best = i;
+                    }
+                }
+                for (int d = 1; best < 0 && d < 128 && !(clut[px[src] * 2] | clut[px[src] * 2 + 1]); d++) {
+                    if (x - d >= 0 && (clut[px[(78 + r) * 128 + x - d] * 2] | clut[px[(78 + r) * 128 + x - d] * 2 + 1])) { src -= d; break; }
+                    if (x + d < 128 && (clut[px[(78 + r) * 128 + x + d] * 2] | clut[px[(78 + r) * 128 + x + d] * 2 + 1])) { src += d; break; }
+                }
                 wh.f[k].off[n] = img + 12 + (uint32_t)((84 + r) * 128 + x);
-                wh.f[k].val[n++] = px[(78 + r) * 128 + x];
+                wh.f[k].val[n++] = (uint8_t)(best >= 0 ? best : px[src]);
             }
         }
         wh.f[k].lba = lba, wh.f[k].n = (uint32_t)n;
