@@ -162,7 +162,8 @@ static void make_builtin(void)
     add_builtin("Deathmatch", MODE_DEATHMATCH, "The most kills wins. Destroyed cars come back.");
     add_builtin("Juggernaut", MODE_JUGGERNAUT, "One car is the Juggernaut: tough and hunted. Kill it to take its place.");
     t = add_builtin("Gun Game", MODE_GUN_GAME, "Each kill gives you the next weapon. The first through them all wins.");
-    t->infinite = 1;
+    t->gun_infinite = 1; /* (the level's weapon never runs out; energy and turbo as usual: the infinite weapons cheat it
+                          * had kept them full too, Joodeh's "energy is infinite", 2026-11-30) */
     add_builtin("Hunted", MODE_ODDBALL, "Score points by staying alive as the target. Kill the target, and become the target.");
     add_builtin("King of the Hill", MODE_KING_OF_THE_HILL, "Hold the zone the longest. It moves around the arena.");
 }
