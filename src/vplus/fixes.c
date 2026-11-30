@@ -6323,6 +6323,109 @@ static int32_t hill_x[HILLS_MAX], hill_y[HILLS_MAX], hill_z[HILLS_MAX];
 static int hill_holder[HILLS_MAX], hill_contested[HILLS_MAX], hill_count;
 static const uint8_t team_rgb[BATTLE_TEAM_COLORS][3] = {{228, 24, 36}, {50, 110, 235}, {50, 190, 70}, {245, 220, 40}};
 static const uint8_t *team_color(int t) { return t >= 0 && t < BATTLE_TEAM_COLORS ? team_rgb[t] : NULL; }
+/* ---- the shields in their team's color (the user's 2026-11-30: blue team, blue shield) ----
+ * The shield bubble (asset 2217 in every arena's DMD: group, group, animation of 4 frames, a mesh each with one point
+ * sprite, additive, a gray texture) takes its color only from the primitive's color word (retail's teal 31, 128, 72).
+ * Every bubble of weaponShieldPool shares one model, and renderScene queues the meshes before the emitter reads their
+ * primitives, so a team's color needs a team's own copy of the tree: made once an arena in spare high RAM (not in the
+ * rollback's state), each bubble's model pointer (+0x11C) pointed at its car's team's copy round each renderScene
+ * (four.c, as Gun Game's pickups) and put back after it: drawing only, nothing hashed changes. A tree with another node
+ * type (a mod arena's): no copies, the game's color */
+#define SHIELD_RAM 0x80CAF000u /* to 0x80CAFFFF: between hud_styles.c's WM_PRIMS_END (0x80CA8400) and PRECISE_RING (0x80CB0000) */
+static uint32_t sh_src, sh_key, sh_at, sh_copy[BATTLE_TEAM_COLORS], sh_saved[64];
+static uint32_t sh_clone(uint32_t n, const uint8_t *rgb, int depth) /* a copy of node n's tree, its color words rgb; 0 none */
+{
+    if (!n || depth > 8) return 0;
+    int t = mem_r8(&M.cpu, n);
+    uint32_t nk = t == 1 ? mem_r8(&M.cpu, n + 0x14) : t == 3 ? mem_r8(&M.cpu, n + 0x0B) : 0;
+    uint32_t size = t == 1 ? 0x18 + 4 * nk : t == 3 ? 0x20 + 4 * nk : t == 0 ? 44 : 0, kids = n + (t == 1 ? 0x18 : 0x20);
+    if (!size || sh_at + size > SHIELD_RAM + 0x1000) return 0;
+    uint32_t c = sh_at;
+    sh_at += size;
+    for (uint32_t o = 0; o < size; o += 4) mem_w32(&M.cpu, c + o, mem_r32(&M.cpu, n + o));
+    for (uint32_t i = 0; i < nk; i++) {
+        uint32_t k = sh_clone(mem_r32(&M.cpu, kids + 4 * i), rgb, depth + 1);
+        if (!k) return 0;
+        mem_w32(&M.cpu, c + (kids - n) + 4 * i, k);
+    }
+    if (t == 0) { /* its primitives (FILE_FORMATS.md 2.6): copied, each color word the team's (its GP0 code byte kept) */
+        uint32_t p = mem_r32(&M.cpu, n + 0x0C), cnt = mem_r32(&M.cpu, n + 0x10), len = 0;
+        if (cnt > 16) return 0;
+        for (uint32_t i = 0, q = p; i < cnt; i++) {
+            uint32_t w = mem_r8(&M.cpu, q + 2);
+            if (!w) return 0;
+            len += 4 * w;
+            q += 4 * w;
+        }
+        if (sh_at + len > SHIELD_RAM + 0x1000) return 0;
+        uint32_t cp = sh_at;
+        sh_at += len;
+        for (uint32_t o = 0; o < len; o += 4) mem_w32(&M.cpu, cp + o, mem_r32(&M.cpu, p + o));
+        for (uint32_t i = 0, q = cp; i < cnt; i++, q += 4u * mem_r8(&M.cpu, q + 2))
+            for (uint32_t w = 0; w < mem_r8(&M.cpu, q + 1); w++) {
+                uint32_t a = q + 0x10 + 4 * w;
+                mem_w32(&M.cpu, a, (mem_r32(&M.cpu, a) & 0xFF000000u) | rgb[0] | (uint32_t)rgb[1] << 8 | (uint32_t)rgb[2] << 16);
+            }
+        mem_w32(&M.cpu, c + 0x0C, cp);
+    }
+    return c;
+}
+void vp_shield_view(int view, int before) /* (four.c, round each renderScene) */
+{
+    (void)view;
+    const uint32_t pool = GA(0x80184A68u);
+    const unsigned n = rc_shield_count < 64 ? rc_shield_count : 64;
+    if (!before) {
+        for (unsigned s = 0; s < n; s++)
+            if (sh_saved[s]) {
+                mem_w32(&M.cpu, mem_r32(&M.cpu, pool + 4 * s) + 0x11C, sh_saved[s]);
+                sh_saved[s] = 0;
+            }
+        return;
+    }
+    static int off = -1; /* (tests: TM2PC_SHIELD_TINT_OFF, the game's color) */
+    if (off < 0) off = getenv("TM2PC_SHIELD_TINT_OFF") != NULL;
+    uint32_t o0 = mem_r32(&M.cpu, pool), src = o0 ? mem_r32(&M.cpu, o0 + 0x11C) : 0;
+    static int dbg = -1;
+    static uint64_t dbg_next;
+    if (dbg < 0) dbg = getenv("TM2PC_SHIELD_DEBUG") != NULL;
+    if (dbg && M.vblanks >= dbg_next) {
+        dbg_next = M.vblanks + 60;
+        fprintf(stderr, "shields: teams %d live %d pool %08X obj0 %08X model %08X shown", teams_on(), ui_battle_live(), pool, o0, src);
+        for (unsigned s = 0; s < n; s++) {
+            uint32_t ob = mem_r32(&M.cpu, pool + 4 * s);
+            fprintf(stderr, " %u:%u/%08X/%08X", s, ob ? mem_r32(&M.cpu, ob + 8) : 9, ob ? mem_r32(&M.cpu, ob + 0x11C) : 0,
+                    mem_r32(&M.cpu, pool + 4 * rc_shield_count + 12 * s + 4));
+        }
+        fprintf(stderr, "\n");
+    }
+    if (off || !teams_on() || !ui_battle_live()) return;
+    if (!src || src < 0x80000000u) return;
+    uint32_t first = mem_r8(&M.cpu, src) == 1 ? mem_r32(&M.cpu, src + 0x18) : 0;
+    uint32_t key = src ^ first * 33u ^ (first ? mem_r32(&M.cpu, first) : 0) * 1025u; /* (another arena: other nodes) */
+    if (src != sh_src || key != sh_key) { /* once an arena (the copies' animations keep their own frames) */
+        sh_src = src, sh_key = key, sh_at = SHIELD_RAM;
+        for (int t = 0; t < BATTLE_TEAM_COLORS; t++) {
+            const uint8_t *c = team_rgb[t];
+            int mx = c[0] > c[1] ? (c[0] > c[2] ? c[0] : c[2]) : (c[1] > c[2] ? c[1] : c[2]);
+            uint8_t rgb[3]; /* (the brightest channel at retail's 128) */
+            for (int k = 0; k < 3; k++) rgb[k] = (uint8_t)(c[k] * 128 / (mx ? mx : 1));
+            sh_copy[t] = sh_clone(src, rgb, 0);
+        }
+        fprintf(stderr, "shields: team colors %s (model %08X, %u bytes)\n", sh_copy[0] ? "made" : "not made (another model)",
+                src, sh_at - SHIELD_RAM);
+    }
+    for (unsigned s = 0; s < n; s++) {
+        uint32_t obj = mem_r32(&M.cpu, pool + 4 * s), r = pool + 4 * rc_shield_count + 12 * s;
+        if (!obj || !mem_r32(&M.cpu, obj + 8) || mem_r32(&M.cpu, obj + 0x11C) != src) continue;
+        uint32_t car = mem_r32(&M.cpu, r + 4);
+        int team = -1;
+        for (int sl = 0; sl < 64 && team < 0 && car; sl++) if (car_slot_object(sl) == car) team = slot_team(sl);
+        if (team < 0 || team >= BATTLE_TEAM_COLORS || !sh_copy[team]) continue;
+        sh_saved[s] = src;
+        mem_w32(&M.cpu, obj + 0x11C, sh_copy[team]);
+    }
+}
 #define MARK_SLOTS 64
 static int slot_of_type(int type)
 {

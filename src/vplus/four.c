@@ -507,8 +507,10 @@ void vp_RenderScene(CPU *c) /* renderScene(rec, view): after view 2's in the mai
     if (view >= 2 && view < 4) view_rec[view] = c->r[4]; /* (for four_present: whoever draws view 3-4, the record) */
     void vp_shim_view(int view, int before); /* (fixes.c: the Juggernaut's own car, in its own view) */
     void vp_pickup_view(int view, int before); /* (fixes.c: Gun Game's pickups as this view's player's weapon) */
+    void vp_shield_view(int view, int before); /* (fixes.c: the shields in their team's color) */
     vp_shim_view(view, 1);
     vp_pickup_view(view, 1);
+    vp_shield_view(view, 1);
     static int pkt_log = -1;
     if (pkt_log < 0) pkt_log = getenv("TM2PC_PKT_LOG") != NULL;
     uint32_t pkt_from = pkt_log ? mem_r32(c, rec0 + 8) : 0;
@@ -558,6 +560,7 @@ void vp_RenderScene(CPU *c) /* renderScene(rec, view): after view 2's in the mai
     if (pkt_log) /* tests: the packet space a view's world took, and what was left of its record's */
         fprintf(stderr, "pkt: %llu view %d rec %08X used %u left %d\n", (unsigned long long)M.vblanks, view, rec0,
                 mem_r32(c, rec0 + 8) - pkt_from, (int)(mem_r32(c, rec0 + 0xC) - mem_r32(c, rec0 + 8)));
+    vp_shield_view(view, 0);
     vp_pickup_view(view, 0);
     vp_shim_view(view, 0);
     void wm_capture_gte(int view); /* (its projection as the GTE had it) */
