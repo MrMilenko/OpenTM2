@@ -268,8 +268,10 @@ int mod_receive_finish(ModReceive *r, char *installed, int size)
     char final[700];
     snprintf(final, sizeof final, "%smods/%s/%s", r->game_folder, mod_kind_folders[r->kind], r->id);
     SDL_PathInfo info;
-    if (SDL_GetPathInfo(final, &info)) /* (another mod or version by that name: kept; this one beside it) */
-        snprintf(final, sizeof final, "%smods/%s/%s~%.8s", r->game_folder, mod_kind_folders[r->kind], r->id, r->uid);
+    if (SDL_GetPathInfo(final, &info)) /* (another mod or version by that name: kept; this one beside it, named by its files'
+                                        * fingerprint: each version its own folder) */
+        snprintf(final, sizeof final, "%smods/%s/%s~%08llx", r->game_folder, mod_kind_folders[r->kind], r->id,
+                 (unsigned long long)(r->fingerprint & 0xFFFFFFFFull));
     char from[700];
     snprintf(from, sizeof from, "%s", dir);
     from[strlen(from) - 1] = 0; /* (no trailing slash) */

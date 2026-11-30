@@ -40,17 +40,15 @@ static void build(void)
     skins = 0;
     if (mods_online()) { /* a server's: its skins in its order, so every machine has the same numbers (rollback hashes
                           * portModCars and the cars' numbers: a machine's other mods must not shift them) */
-        const char *uid;
-        for (int k = 0; (uid = mods_online_uid(k)) != NULL && skins < MOD_CARS; k++)
-            for (int i = 0; i < mods_count(); i++) {
-                const Mod *m = mods_get(i);
-                if (is_car(m) && !strcmp(m->uid, uid)) { skin_mod[skins++] = i; break; }
-            }
+        for (int k = 0; mods_online_uid(k) != NULL && skins < MOD_CARS; k++) { /* (exactly the server's version) */
+            int i = mods_online_mod(k);
+            if (i >= 0 && is_car(mods_get(i))) skin_mod[skins++] = i;
+        }
         return;
     }
     for (int i = 0; i < mods_count() && skins < MOD_CARS; i++) {
         const Mod *m = mods_get(i);
-        if (is_car(m)) skin_mod[skins++] = i;
+        if (is_car(m) && !m->alt) skin_mod[skins++] = i; /* (a server's other version: online only) */
     }
 }
 int mod_cars_count(void)
