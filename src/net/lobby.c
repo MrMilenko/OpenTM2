@@ -52,6 +52,7 @@ struct Lobby {
     LobbyView view;
     int count;                                  /* this machine's players */
     int spectate;                               /* which of this machine's players only watch (bit i; lobby_set_spectate) */
+    int assist;                                 /* this machine's High Ping Assist on (lobby_set_assist) */
     LobbyPlayer mine[LOBBY_LOCAL_MAX];
     uint32_t hello_ms, hello_first_ms;          /* (a machine) the handshake's tries */
     uint32_t pending_ms[SES_MAX_NODES];         /* (host) nodes given out, not in the session yet */
@@ -186,6 +187,7 @@ static void send_state(Lobby *l) /* (host) the whole lobby to every machine */
         for (int i = 0; i < 2; i++) *w++ = (uint8_t)mc->region[i];
         for (int i = 0; i < 3; i++) *w++ = (uint8_t)mc->plat[i];
         *w++ = mc->spectate;
+        *w++ = mc->assist;
     }
     *w++ = l->view.match_on;
     for (int n = 0; n < SES_MAX_NODES; n++)
@@ -214,7 +216,7 @@ static void got_state(Lobby *l, const uint8_t *r, int len) /* (a machine) the ho
         mc->ping = ping;
         mc->present = *r++;
         mc->count = *r++;
-        if (mc->count > LOBBY_LOCAL_MAX || end - r < mc->count * PLAYER_BYTES + 28) return;
+        if (mc->count > LOBBY_LOCAL_MAX || end - r < mc->count * PLAYER_BYTES + 29) return;
         for (int i = 0; i < mc->count; i++) r = get_player(r, &mc->p[i]);
         memcpy(mc->addr, r, 16);
         mc->addr[15] = 0;
@@ -225,6 +227,7 @@ static void got_state(Lobby *l, const uint8_t *r, int len) /* (a machine) the ho
         get_where(r, mc);
         r += 5;
         mc->spectate = *r++;
+        mc->assist = *r++;
     }
     v.match_on = end - r >= 1 ? *r++ : 0;
     if (getenv("TM2PC_NET_DEBUG") && v.match_on != l->view.match_on) fprintf(stderr, "lobby: the host in a match: %d (%d bytes left)\n", v.match_on, (int)(end - r));
@@ -291,12 +294,13 @@ static void get_where(const uint8_t *r, LobbyMachine *mc)
 }
 static void send_info(Lobby *l) /* (a machine) its players, once in */
 {
-    uint8_t m[2 + LOBBY_LOCAL_MAX * PLAYER_BYTES + 6], *w = m;
+    uint8_t m[2 + LOBBY_LOCAL_MAX * PLAYER_BYTES + 7], *w = m;
     *w++ = L_INFO;
     *w++ = (uint8_t)l->count;
     for (int i = 0; i < l->count; i++) w = put_player(w, &l->mine[i]);
     w = put_where(w); /* (where it plays from) */
     *w++ = (uint8_t)l->spectate; /* (which of its players only watch) */
+    *w++ = (uint8_t)l->assist; /* (High Ping Assist on: its ping blue in the lobby) */
     ses_app_send(l->ses, l->host_node, m, (int)(w - m));
 }
 /* ---- the vote to go back to the lobby (a match on; the user's 2026-11-25) ----
@@ -412,6 +416,7 @@ static void on_app(void *ctx, int from, const uint8_t *d, int len)
         for (int i = 0; i < count; i++) r = get_player(r, &mc->p[i]);
         if (len >= 2 + count * PLAYER_BYTES + 5) get_where(r, mc);
         if (len >= 2 + count * PLAYER_BYTES + 6) mc->spectate = r[5];
+        if (len >= 2 + count * PLAYER_BYTES + 7) mc->assist = r[6];
         l->dirty = 1;
     } else if (l->host && d[0] == L_SET && len >= 5 && from != l->node && from < SES_MAX_NODES) {
         LobbyMachine *mc = &l->view.m[from];
@@ -1109,6 +1114,14 @@ void lobby_set_spectate_player(Lobby *l, int i, int on)
     if (on) l->spectate |= 1 << i;
     else l->spectate &= ~(1 << i);
     spectate_changed(l);
+}
+void lobby_set_assist(Lobby *l, int on)
+{
+    if (l->assist == (on != 0)) return;
+    l->assist = on != 0;
+    if (l->node >= 0 && l->node < SES_MAX_NODES) l->view.m[l->node].assist = (uint8_t)l->assist; /* (shown at once) */
+    if (l->host) l->dirty = 1;
+    else if (l->ses && l->node >= 0) send_info(l);
 }
 int lobby_spectate_mask(const Lobby *l) { return l->spectate & ((1 << l->count) - 1); }
 static void spectate_changed(Lobby *l)

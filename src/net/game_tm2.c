@@ -769,6 +769,67 @@ static void neutral_all(void)
  * (50 ms: predicted inputs cover the rest), lockstep 2. */
 int netplay_uses_rollback(void) { return rbs_available() && !getenv("TM2PC_NET_LOCKSTEP"); }
 int netplay_input_delay(void) { return getenv("TM2PC_NET_DELAY") ? atoi(getenv("TM2PC_NET_DELAY")) : netplay_uses_rollback() ? 1 : 2; }
+/* High Ping Assist (Options > Online; the user's 2026-11-29). Every machine's moves go through the host, and the host
+ * decides a machine's step itself (its last move again, so the others need not wait) once its moves come later than the
+ * window. A joiner's move for a step reaches the host about a round trip after the host ran that step: past about 190 ms
+ * (the 4-player ping test, 2026-11-29: 189 ms none decided, 217 ms 4%, 285 ms 11%, 290 ms and more nearly all) its
+ * moves were decided for it. With the assist on, such a machine sends its own moves enough steps early (rb_set_extra_delay:
+ * a 50 ms step for each 50 ms past 190, at most 4): its controls answer that much later, but the moves are its own. Only
+ * this machine changes; the others' games are as before. Set at each match's start from the lobby's ping to the host,
+ * then corrected: a match where the host still decided more than 1% of this machine's steps adds a step to the next. */
+enum { ASSIST_FROM_MS = 190 };
+int netplay_assist_steps(int ping_ms) /* (also ui/options.c: a player's page) */
+{
+    if (ping_ms <= ASSIST_FROM_MS) return 0;
+    int n = (ping_ms - ASSIST_FROM_MS + SES_STEP_MS - 1) / SES_STEP_MS;
+    return n > RB_EXTRA_MAX ? RB_EXTRA_MAX : n;
+}
+static int assist_fix;          /* (the correction: steps more, learned from the matches on this server) */
+static Lobby *assist_lobby;     /* (the server it was learned on: another starts again) */
+static int assist_steps;        /* this match's extra steps (0: none) */
+static int assist_open(int rejoin)
+{
+    assist_steps = 0;
+    if (assist_lobby != lob) assist_lobby = lob, assist_fix = 0;
+    if (!ng.rollback || !lob || ng.watch || ng.node == ng.host || !settings_ping_assist) return 0;
+    int me = lobby_node(lob);
+    int ping = me >= 0 && me < SES_MAX_NODES ? lobby_view(lob)->m[me].ping : 0;
+    if (getenv("TM2PC_NET_ASSIST_PING")) ping = atoi(getenv("TM2PC_NET_ASSIST_PING")); /* (tests) */
+    int n = netplay_assist_steps(ping);
+    if (n || assist_fix) n += assist_fix;
+    if (n > RB_EXTRA_MAX) n = RB_EXTRA_MAX;
+    assist_steps = n;
+    rb_set_extra_delay(ses_rollback(ng.ses), n);
+    if (n) fprintf(stderr, "network: high ping assist: ping %d ms to the host, moves %d ms early%s\n", ping, n * SES_STEP_MS,
+                   rejoin ? " (back in)" : "");
+    return n;
+}
+static void assist_close(void) /* (the match over: was it enough?) */
+{
+    if (!ng.ses || !settings_ping_assist || ng.node == ng.host || ng.watch || ng.steps < 200) return;
+    int decided = ses_stats(ng.ses)->fills_got;
+    if (decided * 100 > (int)ng.steps && assist_steps + 1 <= RB_EXTRA_MAX && assist_fix < RB_EXTRA_MAX) {
+        assist_fix++;
+        fprintf(stderr, "network: high ping assist: the host decided %d of %d steps; a step more next match\n", decided, (int)ng.steps);
+    }
+}
+int netplay_assist_now(void) { return ng.on ? assist_steps : 0; } /* (this match's extra steps) */
+/* each step: 2 s into the match, then every 10 s, the match's own round trip to the host (the lobby's can be older, or
+ * not known yet): more steps if it needs them. Never fewer within a match: a move for a later step may be sent already
+ * (more is safe: the steps skipped go as neutral ones, at most a move dropped) */
+static void assist_check(void)
+{
+    if (!ng.rollback || !lob || ng.watch || !settings_ping_assist || ses_host(ng.ses) == ng.node) return;
+    if (ng.steps < 40 || (ng.steps != 40 && ng.steps % 200)) return;
+    int rtt = ses_rtt(ng.ses, ses_host(ng.ses)), n = netplay_assist_steps(rtt);
+    if (n) n += assist_fix;
+    if (n > RB_EXTRA_MAX) n = RB_EXTRA_MAX;
+    if (n <= assist_steps) return;
+    fprintf(stderr, "network: high ping assist: %d ms to the host in the match, moves %d ms early (was %d)\n", rtt,
+            n * SES_STEP_MS, assist_steps * SES_STEP_MS);
+    assist_steps = n;
+    rb_set_extra_delay(ses_rollback(ng.ses), n);
+}
 static int match_open(const NetTransport *net, const uint32_t slots[SES_MAX_NODES], int delay, int rejoin)
 {
     static NetGame game;
@@ -796,6 +857,7 @@ static int match_open(const NetTransport *net, const uint32_t slots[SES_MAX_NODE
     ng.window = getenv("TM2PC_NET_WINDOW") ? atoi(getenv("TM2PC_NET_WINDOW")) : 4; /* (rollback: the furthest a machine
                                                        * runs ahead of the inputs it has; past it, it waits) */
     if (ng.rollback) rb_set_window(ses_rollback(ng.ses), ng.window);
+    assist_open(rejoin);
     ses_set_tag(ng.ses, ng.tag); /* (this match's: the last one's packets still coming are dropped) */
     if (ng.node != ng.host) ses_await_state(ng.ses); /* a joiner starts from the host's state (its menus need not be the same) */
     ses_set_base_wait(ng.ses, getenv("TM2PC_NET_NO_DELTA") ? 0 : BASE_WAIT_MS); /* (tests: the whole state, as before) */
@@ -868,6 +930,8 @@ enum { LAG_MAX = 4096, LAG_PACKET = 2600 };
 static struct LagPacket { uint32_t due; int from, n; uint8_t b[LAG_PACKET]; } *lagq; /* (made on the first one held) */
 static int lag_n, lag_on = -1;
 static uint32_t lag_ms, jitter_ms, loss_pct, lag_seed = 2463534242u;
+static uint32_t lag_node[SES_MAX_NODES]; /* TM2PC_NET_LAG_NODES=a,b,c...: each node's one way to the internet (ms): a packet
+                                          * from node j held a = mine + j's, so where the host is matters (players' pings) */
 static uint32_t spike_ms, spike_every_ms, spike_for_ms; /* (TM2PC_NET_SPIKE=ms,every_s,for_s: that much more for for_s seconds of
                                                        * every every_s: a connection hiccuping, the host deciding's tests) */
 static uint32_t lag_rand(void) { lag_seed ^= lag_seed << 13; lag_seed ^= lag_seed >> 17; lag_seed ^= lag_seed << 5; return lag_seed; }
@@ -881,14 +945,25 @@ static void net_in(int from, const uint8_t *data, int len)
         if (getenv("TM2PC_NET_SPIKE") && sscanf(getenv("TM2PC_NET_SPIKE"), "%u,%u,%u", &sm, &se, &sf) == 3 && se)
             spike_ms = sm, spike_every_ms = se * 1000, spike_for_ms = sf * 1000;
         lag_seed ^= (uint32_t)SDL_GetTicksNS();
-        lag_on = lag_ms || jitter_ms || loss_pct || spike_ms;
+        int any_node = 0;
+        if (getenv("TM2PC_NET_LAG_NODES")) {
+            const char *q = getenv("TM2PC_NET_LAG_NODES");
+            for (int k = 0; k < SES_MAX_NODES && *q; k++) {
+                lag_node[k] = (uint32_t)atoi(q);
+                any_node |= lag_node[k] != 0;
+                q += strcspn(q, ",");
+                if (*q) q++;
+            }
+        }
+        lag_on = lag_ms || jitter_ms || loss_pct || spike_ms || any_node;
     }
     if (lag_on) {
         if (loss_pct && lag_rand() % 100 < loss_pct) return;
         if (!lagq) lagq = malloc(sizeof *lagq * LAG_MAX);
         if (lagq && lag_n < LAG_MAX && len <= LAG_PACKET) {
             struct LagPacket *q = &lagq[lag_n++];
-            q->due = now_ms() + lag_ms + (jitter_ms ? lag_rand() % (jitter_ms + 1) : 0) +
+            q->due = now_ms() + lag_ms + (ng.node >= 0 && ng.node < SES_MAX_NODES ? lag_node[ng.node] : 0) +
+                     (from >= 0 && from < SES_MAX_NODES ? lag_node[from] : 0) + (jitter_ms ? lag_rand() % (jitter_ms + 1) : 0) +
                      (spike_ms && now_ms() % spike_every_ms < spike_for_ms ? spike_ms : 0);
             q->from = from;
             q->n = len;
@@ -1368,6 +1443,7 @@ static void frame_body(void)
             if (f) { fwrite(M.ram, 1, GUEST_RAM_BYTES, f); fclose(f); }
         }
     }
+    assist_check();
     const SesStats *st = ses_stats(ng.ses);
     if (st->desyncs_seen != ng.desyncs_seen) {
         ng.desyncs_seen = st->desyncs_seen;
@@ -1605,6 +1681,7 @@ static void dropin_learn(void)
 void netplay_poll(void) /* each VBlank and each menu frame: the server's packets (a machine silent 5 s has left) */
 {
     friends_poll(now_ms(), friends_page, lob && internet);
+    if (lob) lobby_set_assist(lob, settings_ping_assist); /* (High Ping Assist: the others show this machine's ping blue) */
     static int friend_all = -1; /* tests: TM2PC_TEST_FRIEND_ALL, every other player asked, every request accepted */
     if (friend_all < 0) friend_all = getenv("TM2PC_TEST_FRIEND_ALL") != NULL;
     if (friend_all && lob && friends_my_id()) {
@@ -1713,6 +1790,7 @@ void netplay_match_end(void)
     if (lob) lobby_on_match(lob, NULL, NULL);
     if (lob && lobby_is_host(lob)) lobby_set_match_on(lob, 0);
     if (lob && lobby_is_host(lob)) lobby_back_clear(lob); /* (a vote to go back to the lobby still running: over with the match) */
+    assist_close();
     ng.gave_up = ng.watch = ng.wait_stage = 0;
     ses_free(ng.ses);
     ng.ses = NULL;

@@ -17,6 +17,8 @@ struct Rollback {
     RbCallbacks cb;
     uint32_t local;
     int delay, every;
+    int extra;                     /* this machine's own inputs this many steps later still (High Ping Assist): the others
+                                    * need not know, its skipped steps are sent as neutral ones */
     int window;                    /* the furthest a step runs ahead of the confirmed one (RB_WINDOW; 0: lockstep) */
     int32_t now;                   /* the next step to run */
     int32_t floor;                 /* no step before it can be loaded (a restart from outside) */
@@ -151,10 +153,21 @@ int rb_window(const Rollback *rb) { return rb->window; }
 
 int32_t rb_local_input(Rollback *rb, int i, RbInput in)
 {
-    int32_t f = rb->now + rb->delay;
+    int32_t f = rb->now + rb->delay + rb->extra;
+    if (rb->extra && i >= 0 && i < RB_MAX_SLOTS) { /* (the steps the extra delay skips, at its first input: neutral, sent as
+                                                     * any, else every machine waits for them) */
+        Slot *s = &rb->slot[i];
+        for (int32_t g = rb->now + rb->delay; g < f; g++)
+            if (!known(rb, s, g, NULL)) {
+                s->in[g % RB_RING] = NEUTRAL;
+                s->tag[g % RB_RING] = g;
+            }
+    }
     rb_remote_input(rb, i, f, in);
     return f;
 }
+void rb_set_extra_delay(Rollback *rb, int steps) { rb->extra = steps < 0 ? 0 : steps > RB_EXTRA_MAX ? RB_EXTRA_MAX : steps; }
+int rb_extra_delay(const Rollback *rb) { return rb->extra; }
 
 int rb_input(const Rollback *rb, int i, int32_t f, RbInput *out)
 {
@@ -269,7 +282,7 @@ void rb_restart_at(Rollback *rb, int32_t f)
     for (int i = 0; i < RB_MAX_SLOTS; i++) {
         Slot *s = &rb->slot[i];
         if (!((rb->local >> i) & 1)) continue;
-        for (int32_t g = f; g < f + rb->delay; g++)
+        for (int32_t g = f; g < f + rb->delay + rb->extra; g++)
             if (!known(rb, s, g, NULL)) {
                 s->in[g % RB_RING] = NEUTRAL;
                 s->tag[g % RB_RING] = g;
