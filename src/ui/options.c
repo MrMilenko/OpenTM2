@@ -719,6 +719,9 @@ static void set_edit_player(int a, int v) { (void)a; edit_player = v; rebuild_pa
 
 /* the button names a player sees: 1 PlayStation, 2 Xbox (auto: as connected) */
 static const char *const pad_type_values[] = {"AUTO", "PLAYSTATION", "XBOX"};
+static const char *const menu_hints_values[3] = {"AUTO", "CONTROLLER", "KEYBOARD"};
+static int get_menu_hints(int a) { (void)a; return bind_menu_hints(); }
+static void set_menu_hints(int a, int v) { (void)a; bind_set_menu_hints(v); changed |= SAVE_CONTROLS; }
 static int get_pad_type(int a) { return bind_pad_type(a); }
 static void set_pad_type(int a, int v) { bind_set_pad_type(a, v); changed |= SAVE_CONTROLS; }
 static int pad_kind(int player)
@@ -728,6 +731,33 @@ static int pad_kind(int player)
     return t ? t : 1;
 }
 static int glyph_kind = 1; /* for the page being drawn */
+/* the hint bars' buttons (kantlivelong's issue #78: the keyboard's keys when it is the keyboard): the controller's kind,
+ * or 3 the keyboard's (Controls > Menu hints: Keyboard, or Auto after a key was the last press in the menus) */
+static int legend_kind = 1;
+static int menu_legend_kind(void)
+{
+    int input_menu_keyboard_last(void); /* runtime/input.c */
+    int h = bind_menu_hints();
+    return h == 2 || (h == 0 && input_menu_keyboard_last()) ? 3 : glyph_kind;
+}
+/* a face button's key in the menus (runtime/input.c's menu keys): X Cross, C Circle, Z Square, Triangle the key of the
+ * battle's action on Triangle (Left Ctrl by default) */
+static const char *menu_key_name(int button)
+{
+    if (button == 12) return "X";
+    if (button == 14) return "C";
+    if (button == 13) return "Z";
+    int input_menu_triangle_key(void);
+    int k = input_menu_triangle_key();
+    static char name[24];
+    const char *n = k > 0 ? SDL_GetScancodeName((SDL_Scancode)k) : "";
+    if (!n[0]) return "-";
+    if (!strncmp(n, "Left ", 5)) snprintf(name, sizeof name, "L%s", n + 5);
+    else if (!strncmp(n, "Right ", 6)) snprintf(name, sizeof name, "R%s", n + 6);
+    else snprintf(name, sizeof name, "%s", n);
+    for (char *q = name; *q; q++) *q = (char)toupper((unsigned char)*q);
+    return name;
+}
 
 /* next / previous song rows: the button (0 none .. 16 R3) */
 static int get_energy_button(int a) { return bind_energy_button(a / 16, a % 16); } /* (a: player * 16 + row) */
@@ -5526,6 +5556,9 @@ static void build(PageId page)
         pr->info = 1;
         add_choice("Controller type", "The button names shown. Auto follows the connected controller.",
                    get_pad_type, set_pad_type, p, pad_type_values, 3)->small = 1;
+        if (p == 0) /* (the menus are player 1's; kantlivelong's issue #78) */
+            add_choice("Menu hints", "The buttons the menus' hints show. Auto: the keyboard's keys after you press a key, "
+                       "the controller's after a button.", get_menu_hints, set_menu_hints, 0, menu_hints_values, 3)->small = 1;
         add_choice("Analog steering", "The stick turns as far as it is tilted. Off: any tilt turns fully, as the D-pad.",
                    get_analog_steer, set_analog_steer, p, onoff_values, 2)->small = 1;
         add_choice("Analog throttle", "The car goes as fast as accelerate or reverse is pressed, on a trigger or a stick. "
@@ -6027,6 +6060,12 @@ static void draw_arrow(const View *v, int x, int cy, int h, int dir)
 /* Width of legend text, or draws it at x (y: top of the line). */
 static int legend_text(const View *v, const char *s, int x, int y, int size, int draw)
 {
+    char kb[96];
+    if (legend_kind == 3 && (!strncmp(s, "START", 5) || !strncmp(s, "SELECT ", 7)) && strchr(s, '=')) { /* (the keyboard's Start
+                                                                     * and Select: Enter and Backspace) */
+        snprintf(kb, sizeof kb, "%s%s", s[1] == 'T' ? "ENTER" : "BACKSPACE", s + (s[1] == 'T' ? 5 : 6));
+        s = kb;
+    }
     if (s[0] != ARROWS[0] && s[0] != CROSS[0] && s[0] != CIRCLE[0] && s[0] != SQUARE[0] && s[0] != TRIANGLE[0] && s[0] != UPDOWN[0]) {
         if (draw) text_draw(v->c, s, x, y, size, WHITE);
         return text_width(s, size);
@@ -6049,6 +6088,20 @@ static int legend_text(const View *v, const char *s, int x, int y, int size, int
             int half = (aw / 2) * (i + 1) / ah;
             draw_fill(v->c, x + aw / 2 - half, cy - ah / 2 + i, 2 * half + 1, 1, white, 255); /* (up: its tip on top) */
             draw_fill(v->c, x + aw + gap + aw / 2 - half, cy + ah / 2 - i, 2 * half + 1, 1, white, 255);
+        }
+    } else if (legend_kind == 3) { /* the keyboard: the key in a key cap */
+        int button = s[0] == CROSS[0] ? 12 : s[0] == CIRCLE[0] ? 14 : s[0] == TRIANGLE[0] ? 11 : 13;
+        const char *key = menu_key_name(button);
+        int ks = size * 8 / 10, pad = cap_h / 2, kw = text_width(key, ks) + 2 * pad, kh = cap_h * 16 / 10;
+        int t = S(v, 1.0f) > 1 ? S(v, 1.0f) : 1;
+        w = kw + cap_h / 3;
+        if (draw) {
+            static const uint8_t edge[3] = {220, 220, 226};
+            draw_fill(v->c, x, cy - kh / 2, kw, t, edge, 255);
+            draw_fill(v->c, x, cy + kh / 2 - t, kw, t, edge, 255);
+            draw_fill(v->c, x, cy - kh / 2, t, kh, edge, 255);
+            draw_fill(v->c, x + kw - t, cy - kh / 2, t, kh, edge, 255);
+            text_draw(v->c, key, x + pad, text_top_for_center(cy, ks), ks, WHITE);
         }
     } else {
         int h = cap_h * 15 / 10, button = s[0] == CROSS[0] ? 12 : s[0] == CIRCLE[0] ? 14 : s[0] == TRIANGLE[0] ? 11 : 13;
@@ -8440,6 +8493,7 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
     int cw = (int)(640 * v.s + 0.5f);
     lettering();
     glyph_kind = pad_kind(page == PAGE_CONTROLS ? edit_player : 0);
+    legend_kind = menu_legend_kind();
     /* The background with its sides is drawn once per picture, window size
      * and side fill, and copied for each change on the page: scaling it is
      * most of the work at high resolutions. */

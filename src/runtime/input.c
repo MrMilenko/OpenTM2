@@ -493,6 +493,15 @@ void input_set_menu_player(int player) { menu_player = player == 1 ? 1 : 0; }
 static int last_menu_pad = -1; /* the gamepad that last pressed a button in the port's menus */
 int input_last_menu_controller(void) { return last_menu_pad < all_count ? last_menu_pad : -1; }
 
+static int menu_keyboard_last; /* the menus' last press was a key (1) or a controller's button (0) */
+int input_menu_keyboard_last(void) { return menu_keyboard_last; }
+/* the key the menus take for Triangle (the battle's action on Triangle: Left Ctrl by default), 0 none */
+int input_menu_triangle_key(void)
+{
+    for (int a = 0; a < BIND_ACTIONS; a++)
+        if (button_bits[bind_button(0, a)] == PSX_TRIANGLE && bind_key(0, a) > 0) return bind_key(0, a);
+    return 0;
+}
 uint16_t input_menu_buttons(int *menu_key)
 {
     static int calls;
@@ -509,8 +518,16 @@ uint16_t input_menu_buttons(int *menu_key)
         held[i] = g;
         bits |= g;
     }
+    uint16_t pad_bits = bits, kb_bits = 0;
     for (unsigned i = 0; keys && i < sizeof menu_keys / sizeof menu_keys[0]; i++)
-        if (keys[menu_keys[i].key]) bits |= menu_keys[i].bits;
+        if (keys[menu_keys[i].key]) kb_bits |= menu_keys[i].bits;
+    bits |= kb_bits;
+    { /* (the menus' button hints on Auto: the device last pressed in them, ui/options.c) */
+        static uint16_t kb_held, pad_held;
+        if (kb_bits & ~kb_held) menu_keyboard_last = 1;
+        else if (pad_bits & ~pad_held) menu_keyboard_last = 0;
+        kb_held = kb_bits, pad_held = pad_bits;
+    }
     for (int a = 0; keys && a < BIND_ACTIONS; a++) { /* Triangle: the key of the action on Triangle in a battle (player 1's
                                                      * Controls; by default Left Ctrl), not a key of its own (the user's
                                                      * online playtest 2026-11-01: the lobby's car select out of reach) */

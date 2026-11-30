@@ -152,6 +152,11 @@ int bind_energy_key(int player, int i)
     return player >= 0 && player <= 1 && i >= 0 && i < BIND_ENERGY ? energy_key[player][i] : 0;
 }
 int bind_pad_type(int player) { return player >= 0 && player <= 3 ? pad_type[player] : 0; }
+/* the menus' button hints (kantlivelong's issue #78): 0 auto (the last one used in the menus), 1 controller, 2 keyboard */
+static int menu_hints;
+static const char *const menu_hints_keys[3] = {"auto", "controller", "keyboard"};
+int bind_menu_hints(void) { return menu_hints; }
+void bind_set_menu_hints(int v) { if (v >= 0 && v <= 2) menu_hints = v; }
 void bind_set_pad_type(int player, int type)
 {
     if (player >= 0 && player <= 3 && type >= 0 && type <= 2) pad_type[player] = type;
@@ -391,6 +396,11 @@ int bind_ini_key(const char *key, const char *val)
         input_set_wanted(key[6] - '1', val);
         return 1;
     }
+    if (!strcmp(key, "menu_hints")) {
+        for (int t = 0; t < 3; t++)
+            if (!strcmp(val, menu_hints_keys[t])) menu_hints = t;
+        return 1;
+    }
     if (!strcmp(key, "player1_type") || !strcmp(key, "player2_type")) {
         for (int t = 0; t < 3; t++)
             if (!strcmp(val, pad_type_keys[t])) pad_type[key[6] - '1'] = t;
@@ -480,6 +490,9 @@ void bind_ini_write(FILE *f)
             input_wanted(0), input_wanted(1), input_wanted(2), input_wanted(3));
     fprintf(f, "; the button names shown for each player: auto, playstation or xbox\n");
     fprintf(f, "player1_type = %s\nplayer2_type = %s\n", pad_type_keys[pad_type[0]], pad_type_keys[pad_type[1]]);
+    fprintf(f, "; the menus' button hints: auto (the keyboard's keys after a key, the controller's after a button), controller\n"
+               "; or keyboard\n");
+    fprintf(f, "menu_hints = %s\n", menu_hints_keys[menu_hints]);
     fprintf(f, "; player 2's buttons per action: default (the keypad layout's) or select,\n"
                "; start, l1, l2, up, down, left, right, r1, r2, triangle, cross, square, circle;\n"
                "; and keyboard keys (a key name, or none). Player 1's are in the profile.\n");
