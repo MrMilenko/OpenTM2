@@ -322,6 +322,21 @@ void update_install(void)
     else fail("cannot start the download");
 }
 
+static BOOL CALLBACK restart_window_find(HWND w, LPARAM lp) /* (update_restart: a shown window of the process) */
+{
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w, &pid);
+    if (pid != ((DWORD *)lp)[0] || !IsWindowVisible(w)) return TRUE;
+    ((DWORD *)lp)[1] = 1;
+    return FALSE;
+}
+static int restart_window_up(DWORD pid)
+{
+    DWORD q[2] = {pid, 0};
+    EnumWindows(restart_window_find, (LPARAM)q);
+    return q[1] != 0;
+}
+
 void update_restart(void)
 {
     if (update_state() != UPDATE_READY) return;
@@ -334,9 +349,18 @@ void update_restart(void)
     snprintf(cmd, sizeof cmd, "%s", GetCommandLineA()); /* (as it was started: its disc, its options) */
     if (getenv("TM2PC_UPDATE_NO_RESTART")) { fprintf(stderr, "update: would restart as %s\n", latest); exit(0); } /* tests */
     if (!CreateProcessA(exe, cmd, NULL, NULL, FALSE, 0, NULL, base_dir, &si, &pi)) { fail("cannot start the new version"); return; }
+    /* The new version in front (SG's: it opened minimized, only in the taskbar): Windows lets a program take the
+     * front only while the one in front lets it. This one is in front: it lets the new one and stays until the new
+     * one's window is up (15 s at most), its own window answering meanwhile. */
+    AllowSetForegroundWindow(pi.dwProcessId);
+    fprintf(stderr, "update: restarting as %s\n", latest);
+    for (int t = 0; t < 150 && !restart_window_up(pi.dwProcessId); t++) {
+        if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) break; /* (it ended: nothing to wait for) */
+        SDL_PumpEvents();
+        SDL_Delay(100);
+    }
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
-    fprintf(stderr, "update: restarting as %s\n", latest);
     exit(0);
 }
 
