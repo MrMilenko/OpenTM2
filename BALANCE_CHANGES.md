@@ -7,6 +7,14 @@ The newest update is at the top.
 
 ---
 
+## v1.1.2 (not released yet)
+
+### General (V1.1.2)
+
+- **Team kills in Deathmatch:** with friendly fire on, destroying a teammate costs you 1 kill, as destroying yourself does. Before, it cost nothing. Deathmatch is OpenTM2's own mode, so this is always on.
+
+---
+
 ## v1.1.0 (November 29, 2026)
 
 ### General (V1.1.0)
