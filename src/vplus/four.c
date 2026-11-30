@@ -109,6 +109,8 @@ static int four_computer(uint32_t s)
 int four_computer_cars(void) { return four_computer(SETTINGS); } /* (the line-up) */
 void vp_SessionLoad(CPU *c)
 {
+    void gpu_banks_clear(void); /* runtime/gpu.c: the banks a former match left, emptied (every machine the same) */
+    gpu_banks_clear();
     void vp_pickups_loading(void); /* vplus/fixes.c: the pickups' kinds read again from this load */
     vp_pickups_loading();
     uint32_t s = c->r[4], opt = port_sym("portCarOptions");

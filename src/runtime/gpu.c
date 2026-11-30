@@ -120,6 +120,43 @@ static float shadow_pull(float wide)
     if (env == -2) env = getenv("TM2PC_SHADOW_PULL") ? (float)atof(getenv("TM2PC_SHADOW_PULL")) : -1;
     return env >= 0 ? env : 2 * wide;
 }
+/* every texture bank emptied (vplus/four.c, at each match's load, before its cars' textures load): a bank is filled
+ * only in a match that uses banks (a type twice, a mod car, Dark Tooth...) and was never emptied after, so a machine
+ * that had played such a match kept its textures through the next ones. Online a joiner's state at the start is the
+ * blocks that differ from its own: a host with 9 such banks and a newcomer with none differed in size, and the whole
+ * 3 MB state went to Bookreport's slow line (2026-11-30). Emptied, every machine starts each match with the same banks.
+ * Tests: TM2PC_TEST_BANK_JUNK=1, bank 3 filled first (a match's leftover); TM2PC_TEST_NO_BANK_CLEAR=1, not emptied. */
+void gpu_banks_clear(void)
+{
+    if (!gpu_backend || !gpu_backend->banks || !gpu_backend->banks() || !gpu_backend->download_bank || !gpu_backend->upload_bank)
+        return;
+    enum { BANK_BYTES = 1024 * 512 * 2, BANKS = 31 }; /* (net/game_tm2.c's BANKS_MAX) */
+    static uint16_t *buf;
+    if (!buf && !(buf = malloc(BANK_BYTES))) return;
+    static int junk = -1;
+    if (junk < 0) {
+        junk = getenv("TM2PC_TEST_BANK_JUNK") != NULL;
+        if (junk) {
+            for (int i = 0; i < BANK_BYTES / 2; i++) buf[i] = (uint16_t)(i * 2654435761u >> 16);
+            gpu_backend->upload_bank(3, 0, 0, 1024, 512, buf);
+            fprintf(stderr, "gpu: test: bank 3 filled\n");
+        }
+    }
+    static int keep = -1;
+    if (keep < 0) keep = getenv("TM2PC_TEST_NO_BANK_CLEAR") != NULL;
+    if (keep) return;
+    int emptied = 0;
+    for (int b = 1; b <= BANKS; b++) {
+        gpu_backend->download_bank(b, 0, 0, 1024, 512, buf);
+        int any = 0;
+        for (int i = 0; i < BANK_BYTES / 2 && !any; i++) any = buf[i] != 0;
+        if (!any) continue;
+        memset(buf, 0, BANK_BYTES);
+        gpu_backend->upload_bank(b, 0, 0, 1024, 512, buf);
+        emptied++;
+    }
+    if (emptied) fprintf(stderr, "gpu: %d texture bank%s emptied for the match's load\n", emptied, emptied == 1 ? "" : "s");
+}
 int gpu_depth_enabled(void) /* vplus/fixes.c: the depth test is on for a view's 3D (wobble none and the setting) */
 {
     int ot_world = gpu_ot_world;
