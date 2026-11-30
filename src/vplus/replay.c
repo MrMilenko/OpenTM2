@@ -308,6 +308,7 @@ static struct {
     uint64_t parted;      /* the first frame whose cars differed (+1), 0 none */
     uint64_t checked;
     int online;           /* recorded online: the online rules while it plays (vp_online_rules) */
+    char path[900];       /* its file (RESTART: again) */
     MatchSetup match;     /* the battle's rules and game type (as the port ran it) */
     GameType type;
     int have_match, have_type, players; /* players: on the recording PC */
@@ -469,7 +470,7 @@ static void play_check(void)
     P.tried = 1;
     const char *replay_pending_path(void);
     const char *p = replay_pending_path();
-    if (p && play_load(p)) P.on = 1;
+    if (p && play_load(p)) { P.on = 1; snprintf(P.path, sizeof P.path, "%s", p); }
 }
 static void play_report(void)
 {
@@ -519,6 +520,12 @@ void replay_stop(void)
     battle_match_override(NULL);
     battle_type_override(NULL);
     P.on = 0;
+    int replay_pending(void);
+    if (replay_pending()) { /* (RESTART: the file read again at the title) */
+        free(P.key);
+        free(P.fr);
+        memset(&P, 0, sizeof P);
+    }
 }
 
 
@@ -585,14 +592,15 @@ int replays_list(ReplayInfo *out, int max)
     return got;
 }
 static char pending_play[900];
-int replay_pending(void) { return pending_play[0] != 0 || getenv("TM2PC_REPLAY_PLAY") != NULL; }
+static int env_used; /* (tests: TM2PC_REPLAY_PLAY started once) */
+int replay_pending(void) { return pending_play[0] != 0 || (getenv("TM2PC_REPLAY_PLAY") && !env_used); }
 void replay_select(const char *file)
 {
     snprintf(pending_play, sizeof pending_play, "%sreplays/%s", ui_folder(), file);
     memset(&P, 0, sizeof P); /* (a new one: tried again) */
 }
-const char *replay_pending_path(void) { return pending_play[0] ? pending_play : getenv("TM2PC_REPLAY_PLAY"); }
-void replay_pending_clear(void) { pending_play[0] = 0; }
+const char *replay_pending_path(void) { return pending_play[0] ? pending_play : env_used ? NULL : getenv("TM2PC_REPLAY_PLAY"); }
+void replay_pending_clear(void) { if (!pending_play[0]) env_used = 1; pending_play[0] = 0; }
 /* a new name (letters, digits, spaces, - and _): the file renamed, kept for good (not the recorder's any more); 1 done */
 int replay_rename(const char *file, const char *name)
 {
@@ -619,3 +627,13 @@ int replay_delete(const char *file)
     if (!strcmp(p, R.path)) return 0;
     return remove(p) == 0;
 }
+/* the results' RESTART (ui/options.c): the same file again from its start, once this one has stopped */
+void replay_restart_request(void)
+{
+    const char *p = replay_pending_path();
+    static char again[900];
+    snprintf(again, sizeof again, "%s", P.path);
+    if (!again[0] && p) snprintf(again, sizeof again, "%s", p);
+    snprintf(pending_play, sizeof pending_play, "%s", again);
+}
+

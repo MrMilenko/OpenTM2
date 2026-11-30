@@ -679,6 +679,7 @@ static void name_delete(void)
 /* Options > Replays (vplus/replay.c, docs/REPLAYS.md): the files, the one chosen */
 enum { RP_MAX = 128 };
 static ReplayInfo rp_list[RP_MAX];
+static int replay_back; /* a replay just ended: the title opens Options > Replays */
 static int rp_n, rp_sel = -1;
 static const char *const rp_keep_values[10] = {"10", "20", "30", "40", "50", "60", "70", "80", "90", "100"};
 static int get_rp_record(int a) { (void)a; return replays_record(); }
@@ -12926,9 +12927,9 @@ void ui_TitleScreen(CPU *c)
         uint32_t replay_launch(int *players);
         int replay_pending(void); void replay_pending_clear(void);
         int rp = 1;
-        uint32_t to = !replay_tried && replay_pending() ? replay_launch(&rp) : 0;
-        replay_tried = !getenv("TM2PC_REPLAY_PLAY") ? 0 : 1; /* (tests' file: once; Options > Replays: each one chosen) */
-        replay_pending_clear();
+        uint32_t to = replay_pending() ? replay_launch(&rp) : 0;
+        (void)replay_tried;
+        replay_pending_clear(); /* (tests' file: once; Options > Replays and RESTART: each one asked for) */
         if (to) {
             play_players = rp;
             battle_live = 1;
@@ -12937,6 +12938,16 @@ void ui_TitleScreen(CPU *c)
             c->r[2] = to;
             return;
         }
+    }
+    if (replay_back) { /* a replay ended: Options > Replays again; Watch there starts the next one from here */
+        replay_back = 0;
+        from_title = 1;
+        menu_loop_start();
+        run_open_on = PAGE_REPLAYS;
+        run(PAGE_MAIN);
+        from_title = 0;
+        c->r[2] = TITLE_SCREEN;
+        return;
     }
     if (net_return) { /* car select from Network Play's lobby: the lobby again (net_play: the music, one copy) */
         net_return = 0;
@@ -15983,6 +15994,12 @@ void ui_ScrollText(CPU *c)
         net_unready();
         net_return = 1;
         c->r[2] = TITLE_SCREEN_FN;
+    } else if (replay_playing()) { /* a replay's end: Options > Replays again (its rules off: the player's own), or (RESTART)
+                                    * the title starts it again */
+        replay_stop();
+        battle_live = 0;
+        replay_back = !replay_pending();
+        c->r[2] = TITLE_SCREEN_FN;
     } else if (battle_live && (mode == 3 || mode == 4) && (M.live_input || script) && text_ready()) {
         if (trun.on) tour_end();
         battle_back = 2; /* the match is over: its page again (and the menus' music) */
@@ -18307,7 +18324,8 @@ backdrop_done:;
             int size = S(&v, 28), w = text_width(results_lines[i], size);
             text_draw(c, results_lines[i], X(&v, 320) - w / 2, text_top_for_center(Y(&v, 190 + i * 50), size), size, WHITE);
         }
-    const char *items[2] = {survival_on ? "RETRY" : "REMATCH", survival_on ? "QUIT" : "EXIT"};
+    const char *items[2] = {replay_playing() ? "RESTART" : survival_on ? "RETRY" : "REMATCH",
+                            replay_playing() || survival_on ? "QUIT" : "EXIT"}; /* (a replay: from its start again, or out) */
     if (results_items[0]) items[0] = results_items[0], items[1] = results_items[1];
     for (int i = 0; i < 2 && items[i] && !results_no_choices; i++) { /* side by side */
         int size = S(&v, 24), cx = X(&v, 240 + i * 160), cy = Y(&v, 444), w = text_width(items[i], size);
@@ -19097,6 +19115,12 @@ static int battle_results(int result, int mode)
     while (input_menu_buttons(&menu_key) && !script) ui_vsync();
     display_to_game(&canvas);
     image_free(&canvas);
+    if (replay_playing()) { /* a replay: RESTART plays it again from its start; QUIT, Options > Replays (the runner quits) */
+        void replay_restart_request(void);
+        if (!chosen) replay_restart_request();
+        fprintf(stderr, "replay: %s\n", chosen ? "quit" : "restart");
+        return 1;
+    }
     fprintf(stderr, "challenge match: %s\n", chosen ? "back to its page" : "rematch");
     return chosen;
 }
