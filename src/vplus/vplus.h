@@ -75,6 +75,7 @@ typedef enum {
     VP_WARTHOG_TRIM,        /* Warthog's side: the gray strip above his side windows as the body's camo, as the PC version */
     VP_BAL_PICKUP_PASS,     /* every shot passes pickups (the ricochet bomb trapped by one by a wall: decomp request 124, portBalance2 bit 0) */
     VP_BAL_AI_LAVA,         /* computer cars (Minion too) burn in lava as players do (decomp request 131, portBalance2 bit 4) */
+    VP_PARIS_SIGN,          /* Paris's hidden password sign: its arrows in the right order (Gibbers's painting) */
     VP_COUNT
 } VpChangeId;
 
