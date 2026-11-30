@@ -514,6 +514,13 @@ void input_set_menu_player(int player) { menu_player = player == 1 ? 1 : 0; }
 static int last_menu_pad = -1; /* the gamepad that last pressed a button in the port's menus */
 int input_last_menu_controller(void) { return last_menu_pad < all_count ? last_menu_pad : -1; }
 
+/* the key the menus take for Triangle (the battle's action on Triangle: Left Ctrl by default), 0 none */
+int input_menu_triangle_key(void)
+{
+    for (int a = 0; a < BIND_ACTIONS; a++)
+        if (button_bits[bind_button(0, a)] == PSX_TRIANGLE && bind_key(0, a) > 0) return bind_key(0, a);
+    return 0;
+}
 uint16_t input_menu_buttons(int *menu_key)
 {
     static int calls;

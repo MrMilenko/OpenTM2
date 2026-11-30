@@ -87,6 +87,8 @@ void bind_set_energy_key(int player, int i, int scancode);
  * 0 auto (from the connected controller), 1 PlayStation, 2 Xbox. */
 int bind_pad_type(int player);
 void bind_set_pad_type(int player, int type);
+int bind_menu_hints(void);              /* the menus' button hints: 0 controller, 1 keyboard */
+void bind_set_menu_hints(int v);
 
 /* Each player's L1 + R1 jump and D-pad energy attacks (Up freeze, Down rear
  * fire, Left mines, Right shield; steering then on the stick only). */
