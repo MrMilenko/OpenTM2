@@ -12822,6 +12822,21 @@ void ui_TitleScreen(CPU *c)
         F_8012DF84_orig(c); /* tests and tapes, or without the pictures: the game's own */
         return;
     }
+    { /* a replay (tests: TM2PC_REPLAY_PLAY): its battle loaded as it was, straight from here (vplus/replay.c) */
+        static int replay_tried;
+        uint32_t replay_launch(int *players);
+        int rp = 1;
+        uint32_t to = !replay_tried && getenv("TM2PC_REPLAY_PLAY") ? replay_launch(&rp) : 0;
+        replay_tried = 1;
+        if (to) {
+            play_players = rp;
+            battle_live = 1;
+            battle_new_match = 1;
+            menu_loop_stop_all(0);
+            c->r[2] = to;
+            return;
+        }
+    }
     if (net_return) { /* car select from Network Play's lobby: the lobby again (net_play: the music, one copy) */
         net_return = 0;
         net_play(c, 1);

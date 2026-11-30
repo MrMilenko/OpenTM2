@@ -671,6 +671,20 @@ size_t net_state_whole(uint8_t **out)
     free(raw); free(runs); free(z);
     return len;
 }
+/* a replay's keyframe: guest RAM bytes at addr as it holds them (its setup before the load: the session's settings); 1 read */
+int net_state_whole_peek(const uint8_t *in, size_t len, uint32_t addr, void *out, size_t n)
+{
+    if (len < 5 || in[0] != 'Z' || addr < 0x80000000u || addr - 0x80000000u + n > GUEST_RAM_BYTES) return 0;
+    size_t cap = killcam_state_size() + devices_size();
+    mz_ulong runs = get_u32(in + 1);
+    uint8_t *w = malloc(runs), *raw = malloc(cap);
+    size_t got = 0;
+    if (w && raw && mz_uncompress(w, &runs, in + 5, (mz_ulong)(len - 5)) == MZ_OK) got = unpack_state(w, runs, raw, cap);
+    int ok = got >= 8 + (addr - 0x80000000u) + n; /* (the state: its magic and version, then the RAM) */
+    if (ok) memcpy(out, raw + 8 + (addr - 0x80000000u), n);
+    free(w); free(raw);
+    return ok;
+}
 /* ... and put back (a replay's keyframe): this machine's drawing records kept, as a joining PC keeps them (state_apply) */
 int net_state_whole_load(const uint8_t *in, size_t len)
 {

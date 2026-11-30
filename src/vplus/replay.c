@@ -273,6 +273,9 @@ static struct {
     uint64_t parted;      /* the first frame whose cars differed (+1), 0 none */
     uint64_t checked;
     int online;           /* recorded online: the online rules while it plays (vp_online_rules) */
+    MatchSetup match;     /* the battle's rules and game type (as the port ran it) */
+    GameType type;
+    int have_match, have_type, players; /* players: on the recording PC */
     int vp[VP_COUNT], vp_had[VP_COUNT], vp_saved[VP_COUNT]; /* the Vanilla Plus values it ran with (had: in the file) */
 } P;
 int replay_online(void) { return P.on && P.online; }
@@ -321,7 +324,18 @@ static int play_load(const char *path)
         if (i + 5 + n > (size_t)len) break;
         i += 5 + n;
         if (tag == 'H') { play_header((const char *)b, n); continue; }
-        if (tag == 'B') { if (++battle > 0) break; continue; }
+        if (tag == 'B') {
+            if (++battle > 0) break;
+            char t[256];
+            size_t k = n < sizeof t - 1 ? n : sizeof t - 1;
+            memcpy(t, b, k);
+            t[k] = 0;
+            const char *ph = strstr(t, "players here = ");
+            P.players = ph ? atoi(ph + 15) : 1;
+            continue;
+        }
+        if (battle == 0 && tag == 'M' && n == sizeof(MatchSetup)) { memcpy(&P.match, b, n); P.have_match = 1; continue; }
+        if (battle == 0 && tag == 'T' && n == sizeof(GameType)) { memcpy(&P.type, b, n); P.have_type = 1; continue; }
         if (battle != 0) continue;
         if (tag == 'K' && !frames_seen && n > 4) { /* (the battle's start: the last keyframe before its frames) */
             free(P.key);
@@ -406,9 +420,50 @@ static void play_check(void)
 }
 static void play_report(void)
 {
-    if (!P.on || P.ended == 2) return;
+    if (!P.on || P.ended == 2 || P.checked < 2) return; /* (a menu frame before it played: not its end) */
     P.ended = 2;
     play_rules(0);
     fprintf(stderr, "replay: the battle over: %llu frames checked, %s\n", (unsigned long long)(P.checked > 0 ? P.checked - 1 : 0),
             P.parted ? "it differed" : "every frame as recorded");
 }
+
+/* Playback's start (ui/options.c's title screen, tests: TM2PC_REPLAY_PLAY): the file's first battle set up as it was
+ * loaded (its rules and game type over the player's, as an online joiner's; the session's settings and every car's number
+ * from its keyframe's RAM), then the game's own load from there (screenWorldGlobe: a Challenge Match's goes straight to
+ * the session, which loads the arena and the cars). At the battle's first frame its keyframe takes the machine. Returns
+ * the screen to go to, 0 when there is nothing to play; *players: the views the recording PC had */
+uint32_t replay_launch(int *players)
+{
+    play_check();
+    if (!P.on || !P.have_match || !P.have_type) return 0;
+    int net_state_whole_peek(const uint8_t *in, size_t len, uint32_t addr, void *out, size_t n); /* net/game_tm2.c */
+    uint8_t buf[96];
+    struct { const char *sym; uint32_t addr, n; } part[] = {
+        {NULL, GA(0x8016475Cu), 48},              /* sessionSettings */
+        {"portSettingsHumanCar", 0, 2 * 16},      /* the cars' numbers (car_numbers.h) */
+        {"portSettingsOpponentCar", 0, 2 * 16},
+        {"sessionPortHumanCars", 0, 14},          /* players 3..'s settings bytes */
+    };
+    for (unsigned i = 0; i < sizeof part / sizeof part[0]; i++) {
+        uint32_t a = part[i].sym ? port_sym(part[i].sym) : part[i].addr;
+        if (!a) continue;
+        if (!net_state_whole_peek(P.key, P.key_n, a, buf, part[i].n)) { fprintf(stderr, "replay: its setup could not be read\n"); P.on = 0; return 0; }
+        for (uint32_t k = 0; k < part[i].n; k++) mem_w8(&M.cpu, a + k, buf[k]);
+    }
+    battle_match_override(&P.match);
+    battle_type_override(&P.type);
+    *players = P.players < 1 ? 1 : P.players > 4 ? 4 : P.players;
+    fprintf(stderr, "replay: the battle set up (arena %d, %d player%s here, %s)\n", mem_r8(&M.cpu, GA(0x8016475Cu) + 24), *players,
+            *players == 1 ? "" : "s", P.type.name);
+    return GA(0x801334E8u); /* (screenWorldGlobe) */
+}
+/* its end: the player's own rules again */
+void replay_stop(void)
+{
+    if (!P.on) return;
+    play_report();
+    battle_match_override(NULL);
+    battle_type_override(NULL);
+    P.on = 0;
+}
+
