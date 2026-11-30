@@ -167,6 +167,13 @@ static void init(void)
 int vp_retired(int id) { return id == VP_CAMERA_WALLS; }
 
 int ui_net_kill_cam(void); /* ui/options.c: online, the host's final kill cam (-1: this machine's own) */
+/* the online rules: an online match, or a replay of one playing (vplus/replay.c): every place where online changes how the
+ * game runs asks this (a replay must run as the match did) */
+int vp_online_rules(void)
+{
+    int netplay_in_match(void), replay_online(void);
+    return netplay_in_match() || replay_online();
+}
 int vp_on(VpChangeId id)
 {
     if (vp_retired(id)) return 0;
@@ -289,7 +296,7 @@ unsigned vp_balance_word(void)
     };
     unsigned w = 0;
     int netplay_in_match(void); /* net/game_tm2.c */
-    int online = netplay_in_match(); /* (online: every balancing rule, one ruleset for all, the user's; local play: each switch) */
+    int online = vp_online_rules(); /* (online: every balancing rule, one ruleset for all, the user's; local play: each switch) */
     for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++)
         if (online || vp_on(map[i].id)) w |= map[i].bits;
     w |= 0x40000000u; /* bit 30 always (request 102, BALANCE.md 23): an explosion far from the last one heard sounds too,
@@ -303,7 +310,7 @@ unsigned vp_balance_word(void)
 unsigned vp_balance_word2(void)
 {
     int netplay_in_match(void); /* net/game_tm2.c */
-    unsigned w = netplay_in_match() || vp_on(VP_BAL_PICKUP_PASS) ? 0x3u : 0u; /* (bit 1, request 125: Dark Tooth's swoop too) */
+    unsigned w = vp_online_rules() || vp_on(VP_BAL_PICKUP_PASS) ? 0x3u : 0u; /* (bit 1, request 125: Dark Tooth's swoop too) */
     /* bits 2, 3 (request 127, BALANCE.md 27): a mine removed 15 s after it was laid (2) or after its owner's car was
      * destroyed (3, the default), or neither: it stays (MINES_NEVER, the user's 2026-11-27; with the Original preset's
      * portBalance bit 2 clear, retail's own countdown still removes it). The game type's (a server's for everyone);
@@ -318,7 +325,7 @@ unsigned vp_balance_word2(void)
     int ui_custom_tour_on(void); /* ui/options.c */
     int vp_game_mode(void); /* vplus/fixes.c: the game's mode (1, 2 its tournament) */
     int mode = vp_game_mode(), tournament = mode == 1 || mode == 2 || ui_custom_tour_on();
-    if (!tournament && (netplay_in_match() || vp_on(VP_BAL_AI_LAVA))) w |= 0x10u;
+    if (!tournament && (vp_online_rules() || vp_on(VP_BAL_AI_LAVA))) w |= 0x10u;
     if (getenv("TM2PC_BAL2_OFF")) w &= ~(unsigned)strtoul(getenv("TM2PC_BAL2_OFF"), NULL, 16); /* tests: these bits off (hex) */
     return w;
 }

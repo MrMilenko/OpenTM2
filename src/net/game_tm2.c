@@ -1850,6 +1850,15 @@ void netplay_match_end(void)
     fprintf(stderr, "network: the match is over (%d steps)\n", (int)ng.steps);
 }
 int netplay_in_match(void) { return ng.on && lob != NULL; }
+/* replays (vplus/replay.c): the battle frames run but not final yet (rollback may run them again: their inputs not all
+ * known); 0 offline */
+int netplay_unconfirmed_steps(void)
+{
+    if (!ng.on || !ng.rollback || !ng.ses) return 0;
+    Rollback *rb = ses_rollback(ng.ses);
+    int32_t back = rb_now(rb) - 1 - rb_confirmed(rb);
+    return back < 0 ? 0 : (int)back;
+}
 int netplay_first_local(void) { return ng.on ? ng.first : 0; } /* this machine's first player (the cars' slot), 0 offline */
 int netplay_watching(void) { return ng.on && (ng.watch || ng.wait_stage); } /* this machine watches the match on: no players of its own */
 void netplay_each_battle(int on) { ng.each_battle = on; } /* (ui/options.c: a tournament online, each level from the host's state) */

@@ -4,7 +4,7 @@
  * joining PC is sent it, net/game_tm2.c net_state_whole) at each battle's start and after anything the inputs do not
  * carry (a resync's state), then every frame's inputs as the kill cam records them (killcam_input: per human, its pad,
  * steering, easy buttons and throttle, and which of them the frame read) with the frame's cars' hash (the check while
- * playing). Frames are written 4 seconds behind the live one: a frame rollback runs again is written as it finally ran.
+ * playing). Frames are written once final (online: every machine's inputs for it known): a frame rollback runs again is written as it finally ran.
  *
  * The file: chunks, each a tag byte and a 32-bit length, then its bytes:
  *   'H' the header: "key = value" lines (the version, the date, online, the Vanilla Plus values, the mods)
@@ -32,12 +32,15 @@ int killcam_rec_get(uint64_t frame, uint32_t v[16][4], uint8_t set[16][4], uint3
 const char *ui_folder(void);                         /* ui/options.c */
 extern int rbs_resimulating;
 
-enum { LAG = 240, BLOCK = 600, IDLE_CLOSE = 120 * 60 }; /* (frames: 4 s behind; 10 s a block; 2 minutes out of battle) */
+enum { BLOCK = 150, IDLE_CLOSE = 120 * 60 }; /* (frames: about 5 s a block; 2 minutes out of battle) */
+int netplay_unconfirmed_steps(void); /* net/game_tm2.c: online, the frames run but not final yet */
+static uint64_t final_to; /* the battle's frames before this one are final (online: their inputs all known) */
 static int rec_on = 1, keep_n = 20;
 static struct {
     FILE *f;
     char path[700];
     int battles;
+    int online;           /* recorded online */
     uint64_t next;        /* the next frame to write */
     int have_key;         /* this battle has a keyframe */
     uint8_t *blk;         /* the frames waiting (raw) */
@@ -158,6 +161,7 @@ static void open_file(void)
     fwrite("OTM2RPL1", 1, 8, R.f);
     header();
     R.battles = 0;
+    R.online = netplay_in_match();
     fprintf(stderr, "replay: recording into %s\n", R.path);
     prune();
 }
@@ -213,7 +217,9 @@ void replay_battle_frame(uint64_t frame)
         keyframe(frame);
         return;
     }
-    while (R.next + LAG < frame) put_frame(R.next++);
+    int back = netplay_unconfirmed_steps();
+    final_to = frame > (uint64_t)back ? frame - (uint64_t)back : 0;
+    while (R.next < final_to) put_frame(R.next++);
 }
 /* net/game_tm2.c: the host's state just put in place (a joining PC's battle start, a resync) */
 void replay_state_loaded(void)
@@ -230,7 +236,12 @@ void replay_battle_over(const char *result)
     play_report();
     if (!R.have_key) return;
     int killcam_battle_frame(void);
-    uint64_t last = (uint64_t)killcam_battle_frame(); /* (the frames the kill cam recorded: its ring still holds them) */
+    /* (the frames the kill cam recorded and that are final: online, a player who left or was cut off keeps only the
+     * frames every machine's inputs were known for, so a replay never plays a guess) */
+    uint64_t last = (uint64_t)killcam_battle_frame();
+    int back = netplay_unconfirmed_steps();
+    if (back) last = last > (uint64_t)back ? last - (uint64_t)back : 0;
+    else if (R.online && !netplay_in_match() && final_to < last) last = final_to; /* (the session gone: the last known final) */
     while (R.next < last) put_frame(R.next++);
     flush_block();
     char e[200];
@@ -256,7 +267,34 @@ static struct {
     PFrame *fr; uint64_t first, n;
     uint64_t parted;      /* the first frame whose cars differed (+1), 0 none */
     uint64_t checked;
+    int online;           /* recorded online: the online rules while it plays (vp_online_rules) */
+    int vp[VP_COUNT], vp_had[VP_COUNT], vp_saved[VP_COUNT]; /* the Vanilla Plus values it ran with (had: in the file) */
 } P;
+int replay_online(void) { return P.on && P.online; }
+static void play_header(const char *t, size_t n)
+{
+    char line[256];
+    for (size_t i = 0; i < n;) {
+        size_t k = 0;
+        while (i < n && t[i] != '\n' && k < sizeof line - 1) line[k++] = t[i++];
+        line[k] = 0;
+        i++;
+        char key[96];
+        int v;
+        if (sscanf(line, "online = %d", &v) == 1) P.online = v;
+        else if (sscanf(line, "vp %95s = %d", key, &v) == 2)
+            for (int j = 0; j < VP_COUNT; j++)
+                if (!strcmp(vp_changes[j].key, key)) { P.vp[j] = v; P.vp_had[j] = 1; }
+    }
+}
+static void play_rules(int on) /* the file's Vanilla Plus values in place while it plays, the player's back after */
+{
+    for (int j = 0; j < VP_COUNT; j++) {
+        if (!P.vp_had[j]) continue;
+        if (on) { P.vp_saved[j] = vp_value((VpChangeId)j); vp_set((VpChangeId)j, P.vp[j]); }
+        else vp_set((VpChangeId)j, P.vp_saved[j]);
+    }
+}
 int netplay_in_match(void);
 static int play_load(const char *path)
 {
@@ -277,6 +315,7 @@ static int play_load(const char *path)
         const uint8_t *b = d + i + 5;
         if (i + 5 + n > (size_t)len) break;
         i += 5 + n;
+        if (tag == 'H') { play_header((const char *)b, n); continue; }
         if (tag == 'B') { if (++battle > 0) break; continue; }
         if (battle != 0) continue;
         if (tag == 'K' && !frames_seen && n > 4) { /* (the battle's start: the last keyframe before its frames) */
@@ -318,7 +357,8 @@ static void play_frame(uint64_t frame)
     int net_state_whole_load(const uint8_t *in, size_t len);
     if (frame == 0 && !P.checked) {
         if (!net_state_whole_load(P.key, P.key_n)) { fprintf(stderr, "replay: the keyframe did not load\n"); P.on = 0; return; }
-        fprintf(stderr, "replay: playing from frame %llu\n", (unsigned long long)P.key_frame);
+        play_rules(1);
+        fprintf(stderr, "replay: playing from frame %llu%s\n", (unsigned long long)P.key_frame, P.online ? " (an online match's)" : "");
         P.checked = 1;
         return;
     }
@@ -363,6 +403,7 @@ static void play_report(void)
 {
     if (!P.on || P.ended == 2) return;
     P.ended = 2;
+    play_rules(0);
     fprintf(stderr, "replay: the battle over: %llu frames checked, %s\n", (unsigned long long)(P.checked > 0 ? P.checked - 1 : 0),
             P.parted ? "it differed" : "every frame as recorded");
 }

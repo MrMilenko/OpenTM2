@@ -143,7 +143,7 @@ void vp_vblank(void)
     ui_menu_music_vblank();
     wide_vblank();
     int netplay_in_match(void); /* net/game_tm2.c */
-    if (!netplay_in_match()) vp_dt_offer_apply(); /* (not during an online match: the word is in the match's state, the
+    if (!vp_online_rules()) vp_dt_offer_apply(); /* (not during an online match: the word is in the match's state, the
                 * host's on every machine, and a joiner with every ending made it differ each step, as profile_hooks.c's
                 * unlock flags did; vp_dt_offer_apply at the match's start instead) */
     /* portVisual bit 6 (decomp request 72, HIDDEN_AREAS.md): the hidden areas (Paris's church) drawn from anywhere, only while the depth
@@ -356,7 +356,7 @@ void F_800D1C70_orig(CPU *c);
 void vp_WorldLoadStartObjects(CPU *c)
 {
     int netplay_in_match(void); /* net/game_tm2.c */
-    if ((vp_on(VP_GLACIER_FIRE) || netplay_in_match()) && (int)guest_call(GA(0x80129AF8u), 0, 0, 0, 0) == 6) {
+    if ((vp_on(VP_GLACIER_FIRE) || vp_online_rules()) && (int)guest_call(GA(0x80129AF8u), 0, 0, 0, 0) == 6) {
         uint32_t a0 = c->r[4], a1 = c->r[5]; /* (guest_call may use the argument registers) */
         int moved = glacier_fire_move(c);
         c->r[4] = a0, c->r[5] = a1;
@@ -1432,7 +1432,7 @@ int vp_draw_distance(void)
     static int test = -2; /* tests: TM2PC_DRAW_DISTANCE=0-2, online too */
     if (test == -2) test = getenv("TM2PC_DRAW_DISTANCE") ? atoi(getenv("TM2PC_DRAW_DISTANCE")) % 3 : -1;
     if (test >= 0) return test;
-    return netplay_in_match() ? 2 : settings_video.draw_distance % 3;
+    return vp_online_rules() ? 2 : settings_video.draw_distance % 3;
 }
 void vp_win_reset(void);
 void vp_battle_round(void)
@@ -1552,7 +1552,7 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
          * online, but the type kept them, and they fired; Ryupichu's, v1.0.19) */
         int ui_custom_tour_on(void), netplay_in_match(void);
         unsigned allowed = ui_custom_tour_on() ? ~0u : t->energy;
-        if (netplay_in_match()) allowed &= ~BATTLE_ONLINE_NEVER_ENERGY;
+        if (vp_online_rules()) allowed &= ~BATTLE_ONLINE_NEVER_ENERGY;
         if (kind >= 100 && kind <= 106 && bit[kind - 100] >= 0 && !((allowed >> bit[kind - 100]) & 1) && mem_r8(c, req)) {
             if (c->r[5] & 0xFF) mem_w8(c, GA(0x80180A04u), 1); /* the "can't" sound, as the game's */
             mem_w8(c, req, 0);
@@ -1577,7 +1577,7 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
      * the shield worked only once the freeze ran out mid-grab (players' "inconsistent", 2026-11-30). Their freeze is
      * lifted for this call only (case 103 never reads it; the hold goes on); an ice freeze (+0x168) or a dead car not */
     int netplay_in_match(void);
-    int held = asked && (netplay_in_match() || vp_on(VP_BAL_HELD_SHIELD)) && (int8_t)mem_r8(c, car + 0x7D4) == 103 &&
+    int held = asked && (vp_online_rules() || vp_on(VP_BAL_HELD_SHIELD)) && (int8_t)mem_r8(c, car + 0x7D4) == 103 &&
                mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) && !mem_r16(c, car + 0x168) &&
                (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2));
     if (held) mem_w8(c, car + 0xA9, 0);
