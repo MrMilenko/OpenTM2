@@ -1725,7 +1725,7 @@ static void set_gt_ammo(int a, int v)
     for (int w = 0; w < BATTLE_WEAPONS; w++) edit_gt.ammo[w] = v ? v : d.ammo[w];
     rebuild_page = 1;
 }
-enum { GT_INFINITE, GT_HEALTH, GT_TURBO, GT_RESPAWN, GT_SPECIALS, GT_RECHARGE, GT_SPECIAL_PICKUPS, GT_ROULETTE,
+enum { GT_INFINITE, GT_HEALTH, GT_TURBO, GT_TURBO_RANDOM, GT_RESPAWN, GT_SPECIALS, GT_RECHARGE, GT_SPECIAL_PICKUPS, GT_ROULETTE,
        GT_ROULETTE_COUNT, GT_ROULETTE_ADD, GT_FALLOFF, GT_SPECIAL_AMMO, GT_AI_TARGETS, GT_FRIENDLY_FIRE, GT_CAR_RESPAWN,
        GT_SPAWN_SHIELD, GT_JUGG_HEALTH, GT_JUGG_HEAL, GT_JUGG_WEAPON, GT_JUGG_RAM, GT_JUGG_INFINITE, GT_JUGG_FORCE, GT_JUGG_CAR,
        GT_GUN_ORDER, GT_GUN_INFINITE, GT_GUN_AMMO, GT_HUNTED_COUNT, GT_HUNTED_ATTACK, GT_KOTH_MOVE,
@@ -1790,6 +1790,7 @@ static int recharge_shown(int stored)
 static int get_gt_flag(int a)
 {
     return a == GT_INFINITE ? edit_gt.infinite : a == GT_HEALTH ? edit_gt.health : a == GT_TURBO ? edit_gt.turbo
+           : a == GT_TURBO_RANDOM ? edit_gt.turbo_random
            : a == GT_SPECIALS ? edit_gt.specials : a == GT_RECHARGE ? recharge_shown(edit_gt.special_recharge)
            : a == GT_SPECIAL_PICKUPS ? edit_gt.special_pickups : a == GT_ROULETTE ? secs_index(edit_gt.roulette)
            : a == GT_ROULETTE_COUNT ? edit_gt.roulette_count - 1 : a == GT_ROULETTE_ADD ? edit_gt.roulette_add
@@ -1821,7 +1822,8 @@ static void set_gt_flag(int a, int v)
 {
     if (a == GT_INFINITE) edit_gt.infinite = v;
     else if (a == GT_HEALTH) edit_gt.health = v;
-    else if (a == GT_TURBO) edit_gt.turbo = v;
+    else if (a == GT_TURBO) { edit_gt.turbo = v; rebuild_page = 1; } /* (Turbo in random: locked while off) */
+    else if (a == GT_TURBO_RANDOM) edit_gt.turbo_random = v;
     else if (a == GT_SPECIALS) { edit_gt.specials = v; rebuild_page = 1; }
     else if (a == GT_RECHARGE) edit_gt.special_recharge = recharge_stored[v % RECHARGE_SHOWN];
     else if (a == GT_SPECIAL_PICKUPS) edit_gt.special_pickups = v;
@@ -1988,6 +1990,7 @@ static int rules_lines(const GameType *t, char lines[][48], int max)
     if (t->spawn_shield != d.spawn_shield) LINE("Spawn shield: %d s", t->spawn_shield);
     if (t->mines == MINES_AFTER_LAID) LINE("Mines: 15 s after laid");
     if (t->mines == MINES_NEVER) LINE("Mines: stay");
+    if (t->turbo_random && t->turbo) LINE("Turbo in random");
     if (t->mode == MODE_JUGGERNAUT) { /* the mode's own settings, always listed (the user's) */
         LINE("Juggernaut toughness: %d%%", t->jugg_health);
         LINE("Juggernaut weapons: %d%%, rams: %d%%", t->jugg_weapon, t->jugg_ram);
@@ -2303,6 +2306,8 @@ static void build_battle(PageId page)
                    2)->icon = ICON_HEALTH + 1;
         add_choice("Turbo", "Off: turbo pickups give one of the weapons on.", get_gt_flag, set_gt_flag, GT_TURBO, onoff_values,
                    2)->icon = ICON_TURBO + 1;
+        add_choice("Turbo in random", "On: a random pickup spot can also come up as turbo (a spot whose pickup is turned off).",
+                   get_gt_flag, set_gt_flag, GT_TURBO_RANDOM, onoff_values, 2)->locked = !edit_gt.turbo;
         int same_ammo = !memcmp(edit_gt.ammo, d.ammo, sizeof d.ammo);
         h = add(ROW_HEADER, "Pickup ammo", NULL);
         h->col2 = same_ammo ? "DEFAULT" : "CUSTOM";

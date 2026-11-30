@@ -120,6 +120,7 @@ int battle_type_playable(const GameType *t)
     a.sudden_death_start = b.sudden_death_start;
     a.team_lives = b.team_lives;
     a.mines = b.mines;
+    a.turbo_random = b.turbo_random;
     a.koth_move = b.koth_move;
     a.respawn = b.respawn; /* made: every mode (Last Car Standing's: with lives) */
     if (a.mode != MODE_LAST_CAR) a.mode = b.mode; /* the modes with respawns: made */
@@ -451,6 +452,7 @@ static void type_key(GameType *t, const char *key, const char *val)
         {"sudden_death_start", offsetof(GameType, sudden_death_start), 0, SD_START_COUNT - 1},
         {"team_lives", offsetof(GameType, team_lives), 0, 1},
         {"mines", offsetof(GameType, mines), 0, MINES_COUNT - 1},
+        {"turbo_random", offsetof(GameType, turbo_random), 0, 1},
     };
     static const struct { const char *key; size_t at; unsigned all; } masks[] = {
         {"drivers", offsetof(GameType, drivers), ALL_DRIVERS},
@@ -619,5 +621,6 @@ void battle_write(FILE *f)
                 t->sudden_death_start);
         fprintf(f, "team_lives = %d\n", t->team_lives);
         fprintf(f, "mines = %d\n", t->mines);
+        fprintf(f, "turbo_random = %d\n", t->turbo_random);
     }
 }

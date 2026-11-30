@@ -1389,12 +1389,13 @@ int vp_pickup_id(int id)
         if (base == PICKUP_ID[w] && !((t->weapons >> w) & 1)) off = 1;
     if (!off) return id;
     if (t->mode == MODE_GUN_GAME && !ui_survival()) return PICKUP_NOTHING + keep; /* (Gun Game: the level's weapon only) */
-    int on[BATTLE_WEAPONS + 1], n = 0; /* turned off: one of the weapons on, at random (none on: nothing) */
+    int on[BATTLE_WEAPONS + 2], n = 0; /* turned off: one of the weapons on, at random (none on: nothing) */
     for (int k = 0; k < BATTLE_WEAPONS; k++) if ((t->weapons >> k) & 1) on[n++] = k;
     if (t->special_pickups && t->specials) on[n++] = -1; /* or a special */
+    if (t->turbo_random && t->turbo) on[n++] = -2; /* or a turbo (the game type's Turbo in random, Boxes's 2026-11-30) */
     if (!n) return PICKUP_NOTHING + keep;
     int pick = on[(int)vp_rand() % n];
-    return pick < 0 ? PICKUP_SPECIAL + keep : PICKUP_ID[pick] + keep;
+    return pick == -1 ? PICKUP_SPECIAL + keep : pick == -2 ? 430 + keep : PICKUP_ID[pick] + keep;
 }
 
 /* the ammo per pickup, and the respawn period, as each arena starts */
