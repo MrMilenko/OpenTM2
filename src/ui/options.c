@@ -13724,7 +13724,8 @@ static int carsel_live_car(int p) { return cs_byte(cs2[p & 3].car); }
 /* player p's car number in car select (a mod's own), -1 none: the carousel's models (vplus/mod_cars.c, decomp request 71, CAR_PROFILES.md) */
 int carsel_shown(int p)
 {
-    if (cl.on) return p < cl.n ? (cs_look(p) == LOOK_DT2 ? LOOK_DT2 : cs2[p & 3].car) : -1; /* (his second phase: its model) */
+    if (cl.on) return p < cl.n ? cs_look(p) : -1; /* (a skin's own model, his second phase's too: KinggzZ's, 2-4 players showed
+                                                    * the base car's) */
     int vp_carousel_look(void); /* vplus/fixes.c: the carousel's look (LOOK_DT2 too) */
     return carsel_active && p == 0 ? vp_carousel_look() : -1;
 }
@@ -13823,6 +13824,7 @@ static void carsel_live_begin(int split, int n)
         const char *q = getenv("TM2PC_TEST_CARSEL_CARS");
         for (int p = 0; p < cl.n && *q; p++) {
             cs2[p].car = atoi(q);
+            if (cs2[p].car >= 0x20) cs2[p].look = cs2[p].car, cs2[p].car = mod_car_base(cs2[p].look); /* (a skin: its car, worn) */
             q += strcspn(q, ",");
             if (*q) q++;
         }
@@ -15657,10 +15659,10 @@ static void duel_draw(int mode)
 void F_801290CC_orig(CPU *c);
 void ui_PadWait(CPU *c) /* padWaitConfirmOrTimeout(min, max) */
 {
-    if (carsel_in && !msg_on && c->r[4] == 30 && c->r[5] == 30) { /* car select, after a pick: the chosen face held 2 seconds
+    if (carsel_in && !msg_on && c->r[4] == 30 && c->r[5] == 30) { /* car select, after a pick: the chosen face held 2.5 seconds
         * (the game's own wait is half a second; on a PlayStation the globe's load from the disc kept the face up 3.1 s
-        * more, measured in DuckStation; loaded at once, the face flashed by: SG's 2026-11-30; 2 s, the user's) */
-        c->r[4] = c->r[5] = 120;
+        * more, measured in DuckStation; loaded at once, the face flashed by: SG's 2026-11-30; 2.5 s, the user's) */
+        c->r[4] = c->r[5] = 150;
         F_801290CC_orig(c);
         return;
     }
