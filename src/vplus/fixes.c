@@ -614,10 +614,15 @@ void vp_SoundPlay(CPU *c)
                        c->r[4], c->r[5], (int)c->r[6], c->r[7], c->r[31]);
     if (ui_mute_game_sounds()) { c->r[2] = 0; return; }
     /* Mr. Slam's lift (sound 57): weaponSlamSwingUpdate starts it each frame the claw closes (about 7 at once with the
-     * port's voices, loud and distorted: the user's); one, its restarts within 12 VBlanks dropped */
+     * port's voices, loud and distorted: the user's); one a lift: each call within 12 VBlanks of the last call (played or
+     * not) dropped. Measured from the last one played, the lift's calls (every 3 VBlanks for 42) let it start again every
+     * 12: four times a special (Skully's "his special's sound plays twice", 2026-11-29) */
     static uint64_t slam_lift_at;
-    if (c->r[4] == 57 && slam_lift_at && M.vblanks - slam_lift_at < 12) { c->r[2] = 0; return; }
-    if (c->r[4] == 57) slam_lift_at = M.vblanks;
+    if (c->r[4] == 57) {
+        int again = slam_lift_at && M.vblanks - slam_lift_at < 12;
+        slam_lift_at = M.vblanks ? M.vblanks : 1;
+        if (again) { c->r[2] = 0; return; }
+    }
     if (c->r[4] == 27 && getenv("TM2PC_TEST_NO_MENU_LOOP")) { c->r[2] = 0; return; } /* tests: the menus' loop off */
     int ui_menu_music_keeps(int code, int start); /* ui/options.c: the menus' song is the port's */
     if (ui_menu_music_keeps((int)c->r[4], 1)) { c->r[2] = 0; return; }
