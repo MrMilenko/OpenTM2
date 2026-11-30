@@ -357,6 +357,9 @@ static void check_kind(Mod *m, const Ini *ini)
         const char *car = ini_get(ini, sec, key);
         m->base = car_number(car);
         if (m->base < 0) problem(m, car ? "[%s] %s = %s: no such car" : "[%s] has no %s (the car it is built on)", sec, key, car);
+        const char *scream = ini_get(ini, sec, "scream"); /* (RoRo's: Outlaw 2's skin screamed as her) */
+        m->scream = !scream ? 0 : !SDL_strcasecmp(scream, "male") ? 1 : !SDL_strcasecmp(scream, "female") ? 2 : -1;
+        if (m->scream < 0) { problem(m, "[%s] scream = %s: male or female", sec, scream); m->scream = 0; }
         need_file(m, "car.dmd");
         need_file(m, "car.tms");
         if (file_size(m, "carselect.dmd") >= 0 || file_size(m, "carselect.tms") >= 0) { /* (optional, as a pair) */
@@ -370,8 +373,9 @@ static void check_kind(Mod *m, const Ini *ini)
         check_bmp(m, "plate.bmp", -128, -64, portraits);      /* (the line-up's and lobby's picture of the car) */
         if (m->kind == MOD_CHARACTER) check_stats(m, ini);   /* (a skin: its car's numbers, always) */
         if (m->kind == MOD_CHARACTER) { /* its sounds (optional: else its base's) */
-            static const struct { const char *name; int seconds; } wavs[] = {{"engine.wav", MOD_ENGINE_SECONDS}, {"special.wav", MOD_SPECIAL_SECONDS}};
-            for (int k = 0; k < 2; k++) {
+            static const struct { const char *name; int seconds; } wavs[] = {{"engine.wav", MOD_ENGINE_SECONDS}, {"special.wav", MOD_SPECIAL_SECONDS},
+                                                                     {"scream.wav", MOD_SCREAM_SECONDS}};
+            for (int k = 0; k < 3; k++) {
                 if (file_size(m, wavs[k].name) < 0) continue;
                 char path[700], why[80];
                 ModWav w;
@@ -563,8 +567,17 @@ void mods_set_cpu_characters(int on)
     cpu_characters = on;
     settings_save_section("mods");
 }
+static int cpu_skins = 0; /* random computer drivers wear the skins that are on (Joodeh's 2026-11-30) */
+int mods_cpu_skins(void) { return cpu_skins; }
+void mods_set_cpu_skins(int on)
+{
+    if (cpu_skins == on) return;
+    cpu_skins = on;
+    settings_save_section("mods");
+}
 void mods_ini_key(const char *key, const char *val)
 {
+    if (!SDL_strcasecmp(key, "random_skins")) { cpu_skins = SDL_strcasecmp(val, "off") != 0; return; }
     if (!SDL_strcasecmp(key, "random_characters")) { cpu_characters = SDL_strcasecmp(val, "off") != 0; return; }
     Switch *w = switch_of(key, 1);
     if (w) w->on = SDL_strcasecmp(val, "off") != 0;
@@ -574,6 +587,8 @@ void mods_ini_write(FILE *f)
     fprintf(f, "[mods]\n; random_characters: Random computer drivers include the mod characters that are on (Challenge Match,\n"
                ";   Custom Tournament, Survival; never the game's Tournament): on or off\n");
     fprintf(f, "random_characters = %s\n", cpu_characters ? "on" : "off");
+    fprintf(f, "; random_skins: Random computer drivers can wear the skins that are on (the same places): on or off\n");
+    fprintf(f, "random_skins = %s\n", cpu_skins ? "on" : "off");
     fprintf(f, "; each mod on or off (Options > Mods), by its uid; a mod not listed is on\n");
     for (int i = 0; i < switch_count; i++) {
         const char *name = "";

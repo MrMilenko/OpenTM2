@@ -607,6 +607,7 @@ void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
 /* The game's sound call (800D3334: soundPlay(code, port, pan, volume)).
  * TM2PC_SOUND_TRACE=1 logs each. */
 void F_800D3334_orig(CPU *c);
+int vp_dying_slot = -1; /* profile/feat_hooks.c: the car carDestroyed is destroying (its object slot), -1 none */
 void vp_SoundPlay(CPU *c)
 {
     static int trace = -1;
@@ -628,6 +629,24 @@ void vp_SoundPlay(CPU *c)
     int ui_menu_music_keeps(int code, int start); /* ui/options.c: the menus' song is the port's */
     if (ui_menu_music_keeps((int)c->r[4], 1)) { c->r[2] = 0; return; }
     uint32_t code = c->r[4];
+    /* a mod car's death scream (carDestroyed: 25 the male one, 26 the female one, by its car's type): its mod's choice,
+     * a character's scream.wav in its place (RoRo's: a skin of Outlaw 2's screamed as her). Sounds only (no match state) */
+    int forced = 0;
+    if ((code == 25 || code == 26) && vp_dying_slot >= 0) {
+        int mod_of_slot(int slot); /* vplus/mod_cars.c */
+        void mod_sound_scream(int mod, int female); int mod_sound_has(int mod, int kind); /* vplus/mod_sounds.c */
+        int mi = mod_of_slot(vp_dying_slot);
+        const Mod *md = mods_get(mi);
+        if (md && md->scream && code != (md->scream == 1 ? 25u : 26u)) { /* (the other's distance and volume too: carDestroyed's
+                                                                         * male one at distance / 3 and 47, the female one / 2 and 99) */
+            int male = md->scream == 1;
+            c->r[4] = code = male ? 25u : 26u;
+            c->r[5] = male ? c->r[5] * 2 / 3 : c->r[5] * 3 / 2;
+            c->r[7] = male ? 47u : 99u;
+        }
+        if (md && mod_sound_has(mi, 3)) mod_sound_scream(mi, code == 26), forced = 1;
+        if (trace && md) fprintf(stderr, "sound: %s's scream: %u%s\n", md->name, code, forced ? " (its scream.wav)" : "");
+    }
     F_800D3334_orig(c);
     extern int rbs_resimulating, killcam_catching_up;
     if (trace) fprintf(stderr, "sound %llu: played %u -> %d%s%s\n", (unsigned long long)vp_gv(), code, (int)c->r[2],
@@ -1148,8 +1167,12 @@ void vp_carsel_sound(int car)
     if (!code) return;
     spu_keyed = 0;
     spu_keyon_record = 1;
+    void mod_sound_force(int mod, int kind); int mod_sound_has(int mod, int kind); int mod_car_mod(int number); /* vplus/mod_sounds.c, mod_cars.c */
+    int own = mod_car_mod(car) >= 0 && mod_sound_has(mod_car_mod(car), 2); /* a character's special.wav (RoRo's: its car's played) */
+    if (own) mod_sound_force(mod_car_mod(car), 2);
     guest_call(GA(0x800D3334u), (uint32_t)code, 0, 0, 99);
     carsel_commit();
+    if (own) mod_sound_force(-1, 0);
     spu_keyon_record = 0;
     for (int v = 0; v < CARSEL_VOICES; v++) /* not the menu's cursor click, sent with it (sample 0x1A70) */
         if (((spu_keyed >> v) & 1) && (rc_io_read(&M.cpu, voice_reg(v) + 6, 2) & 0xFFFF) == 0x1A70u) spu_keyed &= ~(1ull << v);
@@ -1540,8 +1563,28 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
         }
     }
     uint32_t car = c->r[4];
+    static int test_held = -1; /* (tests: TM2PC_TEST_HELD_SHIELD=1, a player held or caught asks for the shield each step) */
+    if (test_held < 0) test_held = getenv("TM2PC_TEST_HELD_SHIELD") != NULL;
+    if (test_held && (c->r[5] & 0xFF) && mem_r8(c, car + 0xA9) && (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2)) &&
+        !mem_r8(c, car + 0xAA)) {
+        mem_w8(c, car + 0x7D4, 103);
+        mem_w8(c, car + 0xEC, 1);
+    }
     int human = (c->r[5] & 0xFF) != 0, asked = human && mem_r8(c, car + 0xEC), rear = mem_r8(c, car + 0x7CD);
+    /* a player held by Mr. Slam's claw (state.f1D +0xB9) or caught in a tornado (state.f16 +0xB2) may raise the shield:
+     * both freeze the car (state.frozen +0xA9) for 60 ticks, and the game throws a frozen car's energy attack away, so
+     * the shield worked only once the freeze ran out mid-grab (players' "inconsistent", 2026-11-30). Their freeze is
+     * lifted for this call only (case 103 never reads it; the hold goes on); an ice freeze (+0x168) or a dead car not */
+    int netplay_in_match(void);
+    int held = asked && (netplay_in_match() || vp_on(VP_BAL_HELD_SHIELD)) && (int8_t)mem_r8(c, car + 0x7D4) == 103 &&
+               mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) && !mem_r16(c, car + 0x168) &&
+               (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2));
+    if (held) mem_w8(c, car + 0xA9, 0);
     F_801046FC_orig(c);
+    if (held) mem_w8(c, car + 0xA9, 1);
+    if (held && test_held) /* (tests: a shield raised while held) */
+        fprintf(stderr, "controls: shield while %s: %s at VBlank %llu\n", mem_r8(c, car + 0xB9) ? "held by the claw" : "in a tornado",
+                mem_r8(c, car + 0xAA) ? "up" : "not up", (unsigned long long)M.vblanks);
     static int dbg = -1; /* (tests: TM2PC_MOVE_DEBUG, an energy attack fired behind: the rear fire flag taken by the launch) */
     if (dbg < 0) dbg = getenv("TM2PC_MOVE_DEBUG") != NULL;
     if (dbg && asked && rear && !mem_r8(c, car + 0xEC))
@@ -3572,6 +3615,13 @@ static void watcher_frame(void)
         was = 0;
         watch_end_one(0);
     }
+    /* a machine in to watch has no player of its own, and the game runs no camera for another machine's player
+     * (worldHumanCamera: TM2_HUMAN_LOCAL(h) < 0): view 0's chase camera never moved (players' "Spectate chase camera
+     * doesn't work online", 2026-11-30). Run it here, once a step (not in a re-run), through the wrap (vp_CarCameraUpdate:
+     * the car watched); this machine's camera state only, not hashed */
+    extern int rbs_resimulating;
+    if (netplay_watching() && wv[0].on && !wv[0].free && feats_in_battle() && !rbs_resimulating && !killcam_replaying)
+        guest_call(GA(0x80102BE8u), view_rec(0), 0, 0, 0); /* viewCarCameraUpdate(the record, view 0) */
 }
 void vp_watch_again(void) /* (net/game_tm2.c) a state from the host in place */
 {
@@ -3728,6 +3778,14 @@ static void cam_watch_check(void) /* a watching chase camera far from the car wa
 static void watch_frame(void) /* the delayed starts of watching */
 {
     watcher_frame();
+    /* a view watching: its record's view on the car watched (7) every step, re-runs too. The record's camera bytes are
+     * rolled back with the state (and a host state brings the host's), the watch (wv[]) is this machine's alone: a
+     * rollback to before the watch began, or a resync, put the player's own view (2) back, and the camera chased their
+     * wreck (the chase camera online, 2026-11-30). Only +0x10C (no carSetViewMode: its jump); the chase eases over and
+     * cam_watch_check snaps a far one */
+    for (int v = 0; v < 4; v++)
+        if (wv[v].on && !wv[v].free && !killcam_replaying && mem_r32(&M.cpu, view_rec(v) + 0x10C) != 7)
+            mem_w32(&M.cpu, view_rec(v) + 0x10C, 7);
     cam_watch_check();
     { /* tests: TM2PC_WATCH_TRACE, each second a watching view's eye and its watched car (the chase cam online, frozen) */
         static int trace = -1;
@@ -5006,6 +5064,8 @@ static int car_score(const MatchCar *m) { return battle_rules()->mode == MODE_DE
 int vp_deathmatch(void) { return vp_dm(); }
 static uint64_t dm_start;
 static int dm_ended;
+int vp_dm_over(void) { return vp_dm() && dm_ended; } /* the goal reached or time up: nothing more counts (KinggzZ's:
+                                                     * kills in the seconds before the results changed the winner) */
 #ifndef DM_TEXT
 #define DM_TEXT 0x80DFF000u
 #endif
@@ -5779,6 +5839,7 @@ int vp_mode_line_wide(void) /* vplus/hud_layout.c: the mode's line is long (Gun 
 {
     return vp_dm() && mode_is(MODE_GUN_GAME);
 }
+static void slot_name(int slot, char *out, size_t n); /* (below, with the kill feed) */
 static int mode_status(int p, char *out, size_t n)
 {
     if (!vp_dm()) return 0;
@@ -5824,7 +5885,11 @@ static int mode_status(int p, char *out, size_t n)
     int h = slot_human(special_slot), k = slot_ai(special_slot);
     if (special_slot < 0) snprintf(out, n, "NO %s", what);
     else if (h == p) snprintf(out, n, "%s: YOU", what);
-    else if (h >= 0) snprintf(out, n, "%s: PLAYER %d", what, h + 1);
+    else if (h >= 0) { /* their name (online: their username; Joodeh's showed PLAYER 4) */
+        char nm[24];
+        slot_name(special_slot, nm, sizeof nm);
+        snprintf(out, n, "%s: %s", what, nm);
+    }
     else snprintf(out, n, "%s: %s", what, type_names[(mem_r32(&M.cpu, AI_REC(k < 0 ? 0 : k) + 0x30) >> 4) & 15]);
     return 1;
 }
@@ -5983,8 +6048,11 @@ static void slot_name(int slot, char *out, size_t n)
     else if (h == 0) snprintf(out, n, "%s", profile_signed_in() ? profile_name() : "PLAYER 1");
     else if (h == 1) snprintf(out, n, "%s", profile_p2_name()[0] ? profile_p2_name() : "PLAYER 2");
     else if (h >= 2) snprintf(out, n, "%s", ui_extra_player_name(h)[0] ? ui_extra_player_name(h) : h == 2 ? "PLAYER 3" : "PLAYER 4");
-    else if (k >= 0) snprintf(out, n, "%s", type_names[(mem_r32(&M.cpu, AI_REC(k) + 0x30) >> 4) & 15]);
-    else snprintf(out, n, "?");
+    else if (k >= 0) {
+        int mod_of_slot(int slot); /* vplus/mod_cars.c */
+        const Mod *md = mods_get(mod_of_slot(slot)); /* a mod car: its own name, as its health bar (RoRo's: the feed said Spectre) */
+        snprintf(out, n, "%s", md ? md->name : type_names[(mem_r32(&M.cpu, AI_REC(k) + 0x30) >> 4) & 15]);
+    } else snprintf(out, n, "?");
     for (char *p = out; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);
 }
 void vp_human_name_upper(int h, char *out, size_t n) /* player h's name as the feed and the markers have it, in capitals */
@@ -6283,6 +6351,109 @@ static int32_t hill_x[HILLS_MAX], hill_y[HILLS_MAX], hill_z[HILLS_MAX];
 static int hill_holder[HILLS_MAX], hill_contested[HILLS_MAX], hill_count;
 static const uint8_t team_rgb[BATTLE_TEAM_COLORS][3] = {{228, 24, 36}, {50, 110, 235}, {50, 190, 70}, {245, 220, 40}};
 static const uint8_t *team_color(int t) { return t >= 0 && t < BATTLE_TEAM_COLORS ? team_rgb[t] : NULL; }
+/* ---- the shields in their team's color (the user's 2026-11-30: blue team, blue shield) ----
+ * The shield bubble (asset 2217 in every arena's DMD: group, group, animation of 4 frames, a mesh each with one point
+ * sprite, additive, a gray texture) takes its color only from the primitive's color word (retail's teal 31, 128, 72).
+ * Every bubble of weaponShieldPool shares one model, and renderScene queues the meshes before the emitter reads their
+ * primitives, so a team's color needs a team's own copy of the tree: made once an arena in spare high RAM (not in the
+ * rollback's state), each bubble's model pointer (+0x11C) pointed at its car's team's copy round each renderScene
+ * (four.c, as Gun Game's pickups) and put back after it: drawing only, nothing hashed changes. A tree with another node
+ * type (a mod arena's): no copies, the game's color */
+#define SHIELD_RAM 0x80CAF000u /* to 0x80CAFFFF: between hud_styles.c's WM_PRIMS_END (0x80CA8400) and PRECISE_RING (0x80CB0000) */
+static uint32_t sh_src, sh_key, sh_at, sh_copy[BATTLE_TEAM_COLORS], sh_saved[64];
+static uint32_t sh_clone(uint32_t n, const uint8_t *rgb, int depth) /* a copy of node n's tree, its color words rgb; 0 none */
+{
+    if (!n || depth > 8) return 0;
+    int t = mem_r8(&M.cpu, n);
+    uint32_t nk = t == 1 ? mem_r8(&M.cpu, n + 0x14) : t == 3 ? mem_r8(&M.cpu, n + 0x0B) : 0;
+    uint32_t size = t == 1 ? 0x18 + 4 * nk : t == 3 ? 0x20 + 4 * nk : t == 0 ? 44 : 0, kids = n + (t == 1 ? 0x18 : 0x20);
+    if (!size || sh_at + size > SHIELD_RAM + 0x1000) return 0;
+    uint32_t c = sh_at;
+    sh_at += size;
+    for (uint32_t o = 0; o < size; o += 4) mem_w32(&M.cpu, c + o, mem_r32(&M.cpu, n + o));
+    for (uint32_t i = 0; i < nk; i++) {
+        uint32_t k = sh_clone(mem_r32(&M.cpu, kids + 4 * i), rgb, depth + 1);
+        if (!k) return 0;
+        mem_w32(&M.cpu, c + (kids - n) + 4 * i, k);
+    }
+    if (t == 0) { /* its primitives (FILE_FORMATS.md 2.6): copied, each color word the team's (its GP0 code byte kept) */
+        uint32_t p = mem_r32(&M.cpu, n + 0x0C), cnt = mem_r32(&M.cpu, n + 0x10), len = 0;
+        if (cnt > 16) return 0;
+        for (uint32_t i = 0, q = p; i < cnt; i++) {
+            uint32_t w = mem_r8(&M.cpu, q + 2);
+            if (!w) return 0;
+            len += 4 * w;
+            q += 4 * w;
+        }
+        if (sh_at + len > SHIELD_RAM + 0x1000) return 0;
+        uint32_t cp = sh_at;
+        sh_at += len;
+        for (uint32_t o = 0; o < len; o += 4) mem_w32(&M.cpu, cp + o, mem_r32(&M.cpu, p + o));
+        for (uint32_t i = 0, q = cp; i < cnt; i++, q += 4u * mem_r8(&M.cpu, q + 2))
+            for (uint32_t w = 0; w < mem_r8(&M.cpu, q + 1); w++) {
+                uint32_t a = q + 0x10 + 4 * w;
+                mem_w32(&M.cpu, a, (mem_r32(&M.cpu, a) & 0xFF000000u) | rgb[0] | (uint32_t)rgb[1] << 8 | (uint32_t)rgb[2] << 16);
+            }
+        mem_w32(&M.cpu, c + 0x0C, cp);
+    }
+    return c;
+}
+void vp_shield_view(int view, int before) /* (four.c, round each renderScene) */
+{
+    (void)view;
+    const uint32_t pool = GA(0x80184A68u);
+    const unsigned n = rc_shield_count < 64 ? rc_shield_count : 64;
+    if (!before) {
+        for (unsigned s = 0; s < n; s++)
+            if (sh_saved[s]) {
+                mem_w32(&M.cpu, mem_r32(&M.cpu, pool + 4 * s) + 0x11C, sh_saved[s]);
+                sh_saved[s] = 0;
+            }
+        return;
+    }
+    static int off = -1; /* (tests: TM2PC_SHIELD_TINT_OFF, the game's color) */
+    if (off < 0) off = getenv("TM2PC_SHIELD_TINT_OFF") != NULL;
+    uint32_t o0 = mem_r32(&M.cpu, pool), src = o0 ? mem_r32(&M.cpu, o0 + 0x11C) : 0;
+    static int dbg = -1;
+    static uint64_t dbg_next;
+    if (dbg < 0) dbg = getenv("TM2PC_SHIELD_DEBUG") != NULL;
+    if (dbg && M.vblanks >= dbg_next) {
+        dbg_next = M.vblanks + 60;
+        fprintf(stderr, "shields: teams %d live %d pool %08X obj0 %08X model %08X shown", teams_on(), ui_battle_live(), pool, o0, src);
+        for (unsigned s = 0; s < n; s++) {
+            uint32_t ob = mem_r32(&M.cpu, pool + 4 * s);
+            fprintf(stderr, " %u:%u/%08X/%08X", s, ob ? mem_r32(&M.cpu, ob + 8) : 9, ob ? mem_r32(&M.cpu, ob + 0x11C) : 0,
+                    mem_r32(&M.cpu, pool + 4 * rc_shield_count + 12 * s + 4));
+        }
+        fprintf(stderr, "\n");
+    }
+    if (off || !teams_on() || !ui_battle_live()) return;
+    if (!src || src < 0x80000000u) return;
+    uint32_t first = mem_r8(&M.cpu, src) == 1 ? mem_r32(&M.cpu, src + 0x18) : 0;
+    uint32_t key = src ^ first * 33u ^ (first ? mem_r32(&M.cpu, first) : 0) * 1025u; /* (another arena: other nodes) */
+    if (src != sh_src || key != sh_key) { /* once an arena (the copies' animations keep their own frames) */
+        sh_src = src, sh_key = key, sh_at = SHIELD_RAM;
+        for (int t = 0; t < BATTLE_TEAM_COLORS; t++) {
+            const uint8_t *c = team_rgb[t];
+            int mx = c[0] > c[1] ? (c[0] > c[2] ? c[0] : c[2]) : (c[1] > c[2] ? c[1] : c[2]);
+            uint8_t rgb[3]; /* (the brightest channel at retail's 128) */
+            for (int k = 0; k < 3; k++) rgb[k] = (uint8_t)(c[k] * 128 / (mx ? mx : 1));
+            sh_copy[t] = sh_clone(src, rgb, 0);
+        }
+        fprintf(stderr, "shields: team colors %s (model %08X, %u bytes)\n", sh_copy[0] ? "made" : "not made (another model)",
+                src, sh_at - SHIELD_RAM);
+    }
+    for (unsigned s = 0; s < n; s++) {
+        uint32_t obj = mem_r32(&M.cpu, pool + 4 * s), r = pool + 4 * rc_shield_count + 12 * s;
+        if (!obj || !mem_r32(&M.cpu, obj + 8) || mem_r32(&M.cpu, obj + 0x11C) != src) continue;
+        uint32_t car = mem_r32(&M.cpu, r + 4);
+        int team = -1;
+        for (int sl = 0; sl < 64 && team < 0 && car; sl++) if (car_slot_object(sl) == car) team = slot_team(sl);
+        if (team < 0 || team >= BATTLE_TEAM_COLORS || !sh_copy[team]) continue;
+        sh_saved[s] = src;
+        mem_w32(&M.cpu, obj + 0x11C, sh_copy[team]);
+    }
+}
 #define MARK_SLOTS 64
 static int slot_of_type(int type)
 {

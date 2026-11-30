@@ -22,7 +22,8 @@
 static const char *const skin_files[] = {"mod.ini", "car.dmd", "car.tms", "carselect.dmd", "carselect.tms", "portrait_1.bmp",
                                          "portrait_2.bmp", "carinfo.bmp", "plate.bmp", NULL};
 static const char *const car_files[] = {"mod.ini", "car.dmd", "car.tms", "carselect.dmd", "carselect.tms", "portrait_1.bmp",
-                                        "portrait_2.bmp", "carinfo.bmp", "plate.bmp", "bio.txt", "ending.txt", "ending.bmp", "ending.mpg", "engine.wav", "special.wav", NULL};
+                                        "portrait_2.bmp", "carinfo.bmp", "plate.bmp", "bio.txt", "ending.txt", "ending.bmp", "ending.mpg", "engine.wav", "special.wav",
+                                        "scream.wav", NULL};
 static const char *const arena_files[] = {"mod.ini", "arena.dmd", "arena.tms", "arena.grp", "arena.rmp", "arena.pts", "arena.ini",
                                           "card.bmp", "wide.bmp", "lineup.bmp", "radar.bmp", "music.wav", "music.ogg",
                                           "music.flac", "music.mp3", NULL};

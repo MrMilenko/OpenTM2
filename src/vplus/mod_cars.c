@@ -105,6 +105,14 @@ int mod_character(int i)
         if (mod_car_is_character(k) && mod_car_on(k) && i-- == 0) return k;
     return -1;
 }
+/* a regular car's skins that are on (not its own look), up to max into out: how many (Random computer drivers' looks) */
+int mod_skins_of(int base, int *out, int max)
+{
+    int n = 0;
+    for (int k = FIRST; k < FIRST + mod_cars_count() && n < max; k++)
+        if (mod_car_base(k) == base && !mod_car_is_character(k) && mod_car_on(k)) out[n++] = k;
+    return n;
+}
 /* Select in car select: the next look of the highlighted car (its own, then each of its skins that is on, in order) */
 int mod_next_look(int number)
 {
@@ -339,6 +347,13 @@ static uint32_t read_into(const char *dir, const char *name, uint32_t at, uint32
  * server's mods). */
 static int group_number[33]; /* this load: each load group's mod number (0: the disc's car) */
 int mod_cars_group_number(int g) { return g >= 0 && g < 33 && group_number[g] ? group_number[g] : -1; }
+int mod_of_slot(int slot) /* the mod a car (its object slot) drives this match: its index in the mods list, else -1 */
+{
+    static uint32_t groups = 1;
+    if (groups == 1) groups = port_sym("portCarGroups");
+    if (!groups || slot < 0 || slot >= 64) return -1; /* (TM2_CAR_SLOT_CAP) */
+    return mod_car_mod(mod_cars_group_number((int)mem_r32(&M.cpu, groups + 4u * (uint32_t)slot))); /* (portCarGroups.slot_group) */
+}
 /* a mod car number's team paint (its body palette entries, a bit each; MODDING.md 4.2): NULL keeps its own colors */
 const unsigned char *mod_car_team_paint(int number)
 {

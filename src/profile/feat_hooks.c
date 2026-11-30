@@ -388,7 +388,8 @@ void match_slots_home(void) { memcpy(mslot, mhome, sizeof mslot); } /* a bind: e
 int match_cars(void) { return mcount; }
 const MatchCar *match_car(int i) { return i >= 0 && i < mcount ? &mcars[i] : NULL; }
 int match_alive(void) { return malive; }
-void match_add_points(int slot, int n) { for (int i = 0; i < mcount; i++) if (mslot[i] == slot) mcars[i].points += n; }
+int vp_dm_over(void); /* vplus/fixes.c */
+void match_add_points(int slot, int n) { if (vp_dm_over()) return; for (int i = 0; i < mcount; i++) if (mslot[i] == slot) mcars[i].points += n; }
 int match_points_of(int slot) { for (int i = 0; i < mcount; i++) if (mslot[i] == slot) return mcars[i].points; return 0; }
 void match_sample(void) /* tests (ui-shot): a played-out match */
 {
@@ -405,7 +406,7 @@ void match_sample(void) /* tests (ui-shot): a played-out match */
 }
 static void match_damage(int attacker, int amount)
 {
-    if (killcam_replaying) return; /* the kill cam: counted once */
+    if (killcam_replaying || vp_dm_over()) return; /* the kill cam: counted once; the match over: no more */
     for (int i = 0; i < mcount; i++)
         if (mslot[i] == attacker && amount > 0) {
             mcars[i].damage += amount;
@@ -420,12 +421,13 @@ static void match_kill_log(int own, int killer, int attack) /* (match_destroyed'
         if (mslot[i] == own) v = i;
         if (killer >= 0 && killer != own && mslot[i] == killer) k = i;
     }
-    if (v < 0 || mkill_n >= MATCH_KILLS_MAX) return;
+    if (v < 0 || mkill_n >= MATCH_KILLS_MAX || vp_dm_over()) return;
     uint64_t secs = (vp_gv() - mstart) / 60;
     mkills[mkill_n++] = (MatchKill){(uint8_t)v, (uint8_t)(k < 0 ? 0xFF : k), (uint8_t)attack, 0, (uint16_t)(secs > 65535 ? 65535 : secs)};
 }
 static void match_destroyed(int own, int killer)
 {
+    if (vp_dm_over()) return; /* the goal reached: a kill before the results changes nothing (it could change the winner) */
     int suicide = (killer < 0 || killer == own) && vp_suicide_costs_kill(); /* (its own weapons, a fall, the arena) */
     if (getenv("TM2PC_FEAT_DEBUG")) fprintf(stderr, "match: car %d destroyed by %d (suicide %d, %d cars) at %llu\n", own, killer, suicide, mcount,
                                                 (unsigned long long)M.vblanks);
@@ -463,7 +465,10 @@ static void destroyed_orig(CPU *c)
     uint32_t was = mem_r32(&M.cpu, won);
     int clear = c->r[5] != 0 && was && vp_round_won_hidden();
     if (clear) mem_w32(&M.cpu, won, 0);
+    extern int vp_dying_slot; /* vplus/fixes.c vp_SoundPlay: its scream as its mod says */
+    vp_dying_slot = (int16_t)mem_r16(&M.cpu, c->r[4] + (c->r[5] ? 4u : 6u));
     F_8011BE10_orig(c);
+    vp_dying_slot = -1;
     if (clear) mem_w32(&M.cpu, won, was);
 }
 void feat_Destroyed(CPU *c) /* sub_8011BE10(record, human) */

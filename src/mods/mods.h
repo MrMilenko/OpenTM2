@@ -36,6 +36,8 @@ typedef struct {
     int format;           /* game_version */
     int base;             /* a character's or a skin's car (car-select number 0..14), else -1 */
     ModStats stats;       /* a character's own numbers (a skin: none, its car's; both: team_paint) */
+    int scream;           /* a skin's or character's death scream: 0 its car's, 1 the male one, 2 the female one ([skin] or
+                           * [character] scream = male / female; a character's scream.wav plays in its place) */
     int ok;               /* passed every check */
     unsigned long long fingerprint; /* its allowed files' (mod_files.c): the same mod on every machine has the same */
     long bytes;           /* those files' size */
@@ -65,6 +67,8 @@ int mods_generation(void);
  * Survival; the game's Tournament never), [mods] random_characters */
 int mods_cpu_characters(void);
 void mods_set_cpu_characters(int on);
+int mods_cpu_skins(void);
+void mods_set_cpu_skins(int on);
 /* Online: a server's mods are on and every other mod is off while it is set (uids: 32 hex digits each, and each one's
  * fingerprint: exactly that version; count of them); NULL clears it (back to Options > Mods). */
 void mods_online_set(const char (*uids)[40], const unsigned long long *fingerprints, int count);
@@ -74,7 +78,7 @@ const char *mods_online_uid(int i); /* its i-th mod's uid, in the server's order
 int mods_find(const char *uid, unsigned long long fingerprint); /* the mod with that uid and those files: its index, -1 */
 /* A character's sound (mod_wav.c): its samples mixed to mono, at their own rate */
 typedef struct { short *pcm; int frames, rate; } ModWav;
-enum { MOD_ENGINE_SECONDS = 4, MOD_SPECIAL_SECONDS = 6 }; /* (both fit one bank of the port's: vplus/mod_sounds.c) */
+enum { MOD_ENGINE_SECONDS = 4, MOD_SPECIAL_SECONDS = 6, MOD_SCREAM_SECONDS = 4 }; /* (both fit one bank of the port's: vplus/mod_sounds.c) */
 int mod_wav_read(const char *path, ModWav *w, int max_seconds, char *why, int why_size); /* 1 if read */
 void mod_wav_free(ModWav *w);
 int mod_adpcm_size(int frames); /* the SPU ADPCM's bytes for that many samples */

@@ -448,6 +448,8 @@ typedef struct {
     int light;                        /* a connected controller (index + 1): lights up while used */
     int team;                         /* a car's team (color index + 1): a dot in its color left of the name */
     int lobby;                        /* the lobby: a player (1 + index) or a computer car (10 + index); its cell: lobby_cell[] */
+    int rank_check;                   /* UNRANKED tag: 1 a game type row (its value judged alone), 2 always (Gun Game) */
+    int (*unranked)(int arg, int value); /* UNRANKED tag: NULL, or whether this value makes an online match Unranked */
     int hidden;                       /* not shown, not selectable: a button's action (the lobbies) */
     const char *text;                 /* a page row's value, drawn at the right (the profile's name) */
     int profile;                      /* a profile in the list (index + 1): X signs in, Square edits */
@@ -1291,6 +1293,8 @@ static int get_ping_assist(int a) { (void)a; return settings_ping_assist != 0; }
 static void set_ping_assist(int a, int v) { (void)a; settings_ping_assist = v != 0; settings_save_section("network"); }
 static int get_cpu_characters(int a) { (void)a; return mods_cpu_characters(); }
 static void set_cpu_characters(int a, int v) { (void)a; mods_set_cpu_characters(v); }
+static int get_cpu_skins(int a) { (void)a; return mods_cpu_skins(); }
+static void set_cpu_skins(int a, int v) { (void)a; mods_set_cpu_skins(v); }
 static int get_mod_on(int i) { const Mod *m = mods_get(i); return m && mod_on(m); } /* Options > Mods */
 static void set_mod_on(int i, int v) { mod_set_on(i, v); }
 
@@ -2380,6 +2384,12 @@ static void build_battle(PageId page)
         break;
     }
     for (int i = 0; i < row_count; i++) rows[i].small = 1; /* long pages, and the summary beside them */
+    if (page == PAGE_BATTLE_EDIT || page == PAGE_BATTLE_WEAPONS || page == PAGE_BATTLE_ENERGY) /* (UNRANKED tags) */
+        for (int i = 0; i < row_count; i++) rows[i].rank_check = rows[i].kind == ROW_CHOICE;
+    for (int i = 0; i < row_count; i++) /* Gun Game: never Ranked */
+        if ((page == PAGE_BATTLE_MODE && rows[i].act == ACT_GT_MODE && rows[i].arg == MODE_GUN_GAME) ||
+            (page == PAGE_BATTLE_EDIT && rows[i].kind == ROW_PAGE && rows[i].page == PAGE_BATTLE_MODE && edit_gt.mode == MODE_GUN_GAME))
+            rows[i].rank_check = 2;
 }
 
 /* The row of the match's game type on GAME TYPES. */
@@ -3043,6 +3053,57 @@ static int net_driver_ok(int car)
     int game = lobby_is_host(l) ? net_server.game : ns ? ns->game : -1;
     return !gt || game != NET_GAME_CHALLENGE || battle_driver_allowed(gt, car);
 }
+/* the game type's part of the ranked rules (net_ranked_rules; the UNRANKED tags of its pages) */
+static void ranked_rules_type(RankedRules *r, const GameType *t)
+{
+    r->weapons = (uint8_t)t->weapons;
+    for (int w = 0; w < 7; w++) r->ammo[w] = (uint8_t)t->ammo[w], r->refill_any |= t->refill[w] != 0;
+    r->infinite = (uint8_t)t->infinite;
+    r->roulette = (uint8_t)(t->roulette != 0);
+    r->energy = (uint8_t)t->energy;
+    r->health = (uint8_t)t->health, r->turbo = (uint8_t)t->turbo, r->pickup_respawn = (uint8_t)t->pickup_respawn;
+    r->specials = (uint8_t)t->specials, r->special_recharge = (uint8_t)t->special_recharge;
+    r->special_pickups = (uint8_t)t->special_pickups, r->special_ammo = (uint8_t)t->special_ammo;
+    r->mines = (uint8_t)t->mines;
+    r->jugg_health = (uint8_t)(t->jugg_health > 255 ? 255 : t->jugg_health), r->jugg_full_heal = (uint8_t)t->jugg_full_heal;
+    r->jugg_weapon = (uint8_t)(t->jugg_weapon > 255 ? 255 : t->jugg_weapon), r->jugg_ram = (uint8_t)(t->jugg_ram > 255 ? 255 : t->jugg_ram);
+    r->jugg_infinite = (uint8_t)t->jugg_infinite, r->jugg_force = (uint8_t)t->jugg_force, r->jugg_invisible = (uint8_t)t->jugg_invisible;
+    GameType d;
+    battle_type_defaults(&d, t->mode);
+    r->mode_custom = t->hunted_count != d.hunted_count || t->hunted_attack != d.hunted_attack || t->hunted_teams != d.hunted_teams ||
+                     t->koth_move != d.koth_move || t->koth_hills != d.koth_hills || t->koth_spots != d.koth_spots;
+}
+/* a game type alone Unranked online: as a public internet server's with 3 machines and no computer cars would have it */
+static int gt_unranked(const GameType *t)
+{
+    RankedRules r;
+    memset(&r, 0, sizeof r);
+    r.kind = RK_CHALLENGE, r.mode = (uint8_t)t->mode, r.machines = 3;
+    ranked_rules_type(&r, t);
+    r.hazards = (uint8_t)t->hazards, r.destructibles = (uint8_t)t->destructibles, r.falloff = (uint8_t)t->falloff;
+    r.drivers = (uint16_t)t->drivers;
+    return ranked_judge(&r).table == RANK_NONE;
+}
+/* a row's UNRANKED tag (the user's 2026-11-30: hosts could not tell which settings turned Ranked off): a game type row
+ * whose value, set alone on the game type's defaults, makes it Unranked; a server row by its own test */
+static int row_unranked(const Row *r)
+{
+    if (r->rank_check == 2) return 1;
+    if (r->kind != ROW_CHOICE || !r->get || r->locked) return 0;
+    int cur = r->get(r->arg);
+    if (r->unranked) return r->unranked(r->arg, cur);
+    if (r->rank_check != 1 || !r->set || cur < 0 || cur >= r->count) return 0;
+    GameType d;
+    battle_type_standard(&d, edit_gt.mode);
+    if (gt_unranked(&d)) return 0; /* (the mode itself: Gun Game, its Mode row says so) */
+    GameType keep = edit_gt;
+    int rb = rebuild_page, ch = changed;
+    edit_gt = d;
+    r->set(r->arg, cur);
+    int u = gt_unranked(&edit_gt);
+    edit_gt = keep, rebuild_page = rb, changed = ch;
+    return u;
+}
 /* v1.1.0's online stats: the server's rules as the next match will have them, for ranked_judge (net/ranked.h), from the
  * settings the host sends (the host's own view holds them too, so every machine judges the same). 0: none yet */
 static int net_ranked_rules(RankedRules *r)
@@ -3074,28 +3135,13 @@ static int net_ranked_rules(RankedRules *r)
     static int test_net = -1; /* tests: TM2PC_TEST_RANKED_NET=1 judges a LAN test server as an internet one */
     if (test_net < 0) test_net = getenv("TM2PC_TEST_RANKED_NET") != NULL;
     r->lan = (uint8_t)(net_lan && !test_net);
-    r->weapons = (uint8_t)t->weapons;
-    for (int w = 0; w < 7; w++) r->ammo[w] = (uint8_t)t->ammo[w], r->refill_any |= t->refill[w] != 0;
-    r->infinite = (uint8_t)t->infinite;
-    r->roulette = (uint8_t)(t->roulette != 0);
-    r->energy = (uint8_t)t->energy;
-    r->health = (uint8_t)t->health, r->turbo = (uint8_t)t->turbo, r->pickup_respawn = (uint8_t)t->pickup_respawn;
-    r->specials = (uint8_t)t->specials, r->special_recharge = (uint8_t)t->special_recharge;
-    r->special_pickups = (uint8_t)t->special_pickups, r->special_ammo = (uint8_t)t->special_ammo;
+    ranked_rules_type(r, t);
     const MatchSetup *m = &ns->match; /* (the match's own Drivers and arena switches over the game type's: rules_set) */
     r->hazards = (uint8_t)(m->rules_set ? m->hazards : t->hazards);
     r->destructibles = (uint8_t)(m->rules_set ? m->destructibles : t->destructibles);
     r->falloff = (uint8_t)(m->rules_set ? m->falloff : t->falloff);
     r->drivers = (uint16_t)(m->rules_set ? m->drivers : t->drivers);
-    r->mines = (uint8_t)t->mines;
     r->teams = (uint8_t)(ns->teams >= 2);
-    r->jugg_health = (uint8_t)(t->jugg_health > 255 ? 255 : t->jugg_health), r->jugg_full_heal = (uint8_t)t->jugg_full_heal;
-    r->jugg_weapon = (uint8_t)(t->jugg_weapon > 255 ? 255 : t->jugg_weapon), r->jugg_ram = (uint8_t)(t->jugg_ram > 255 ? 255 : t->jugg_ram);
-    r->jugg_infinite = (uint8_t)t->jugg_infinite, r->jugg_force = (uint8_t)t->jugg_force, r->jugg_invisible = (uint8_t)t->jugg_invisible;
-    GameType d;
-    battle_type_defaults(&d, t->mode);
-    r->mode_custom = t->hunted_count != d.hunted_count || t->hunted_attack != d.hunted_attack || t->hunted_teams != d.hunted_teams ||
-                     t->koth_move != d.koth_move || t->koth_hills != d.koth_hills || t->koth_spots != d.koth_spots;
     return 1;
 }
 static void net_scramble_teams(Lobby *l); /* (below) */
@@ -3751,6 +3797,7 @@ static void set_net_game(int a, int v)
     rebuild_page = 1;
 }
 static const char *const fixed_values[13] = {"NONE", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"};
+static int unranked_if_any(int a, int v) { (void)a; return v > 0; } /* (UNRANKED: computer cars, a private server) */
 static void net_slot_rows(void) /* a Challenge Match server's slots (Host Server; in a match, Options > Server slots) */
 {
     int x[3];
@@ -3765,9 +3812,9 @@ static void net_slot_rows(void) /* a Challenge Match server's slots (Host Server
         add_choice("Human only", "Open to players only (the host's own players too). Players joining take these first.",
                    get_net_server, set_net_server, NS_HUMANS, human_values, 16);
         add_choice("CPU only", "Computer cars always in the tournament: no player takes their place.",
-                   get_net_server, set_net_server, NS_FIXED_CPUS, fixed_values, 13);
+                   get_net_server, set_net_server, NS_FIXED_CPUS, fixed_values, 13)->unranked = unranked_if_any;
         add_choice("CPU / Open", "Computer cars in the slots no player has taken when the tournament starts.",
-                   get_net_server, set_net_server, NS_BOTS, fill_values, 16);
+                   get_net_server, set_net_server, NS_BOTS, fill_values, 16)->unranked = unranked_if_any;
         return;
     }
     add_choice("Slots", mid ? "Every car of the next match, 2 to 16 (more: more players may join now)."
@@ -3776,9 +3823,9 @@ static void net_slot_rows(void) /* a Challenge Match server's slots (Host Server
     add_choice("Human only", "Open to players only (the host's own players too). Players joining take these first.",
                get_net_server, set_net_server, NS_HUMANS, human_values, 16);
     add_choice("CPU only", mid ? "Computer cars always in the match: from the next match." : "Computer cars always in the match: no player takes their place.",
-               get_net_server, set_net_server, NS_FIXED_CPUS, fixed_values, 13);
+               get_net_server, set_net_server, NS_FIXED_CPUS, fixed_values, 13)->unranked = unranked_if_any;
     add_choice("CPU / Open", "Computer cars until a player joins: each player past Human only takes one's place, even mid-match.",
-               get_net_server, set_net_server, NS_BOTS, fill_values, 16);
+               get_net_server, set_net_server, NS_BOTS, fill_values, 16)->unranked = unranked_if_any;
 }
 static int get_net_none(int a) { (void)a; return 0; } /* (a locked row's NONE) */
 static void set_net_none(int a, int v) { (void)a; (void)v; }
@@ -3814,7 +3861,7 @@ static void net_host_rows(void)
     rows[row_count - 1].text = net_text[1];
     { /* (LAN servers too) */
         add_choice("Public / Private", "Private: shown in the browser, but joining needs the server's password.", get_net_server,
-                   set_net_server, NS_VISIBILITY, net_visibility_values, 2);
+                   set_net_server, NS_VISIBILITY, net_visibility_values, 2)->unranked = unranked_if_any;
         if (net_server.visibility) {
             add_page("Password", PAGE_ACTION, "Players type it when they join. Tell it to your friends.");
             rows[row_count - 1].act = ACT_NET_PASSWORD;
@@ -4915,6 +4962,8 @@ static void build(PageId page)
                                               "New arenas, in every arena list: turn each on or off."};
         add_choice("Mod Cars in Random", "On: Random computer drivers can be mod cars, in Challenge Match, Custom "
                    "Tournament, and Survival.", get_cpu_characters, set_cpu_characters, 0, onoff_values, 2);
+        add_choice("Mod Skins in Random", "On: Random computer drivers can wear the skins that are on, in Challenge Match, "
+                   "Custom Tournament, and Survival.", get_cpu_skins, set_cpu_skins, 0, onoff_values, 2);
         for (int k = 0; k < 3; k++) {
             int n = 0;
             for (int i = 0; i < mods_count(); i++) n += mods_get(i)->kind == kinds[k];
@@ -8701,7 +8750,15 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                 if (plain) fit_text(value, sizeof value, plain, right - left - gap - S(&v, 80), size);
                 else if (r->text && *r->text) fit_text(value, sizeof value, r->text, (right - left) * 7 / 10, size);
                 int lock_w = r->lock ? S(&v, 20) : 0;
-                fit_text(label, sizeof label, r->label, right - left - gap - lock_w - (value[0] ? text_width(value, size) : 0), size);
+                /* UNRANKED: this value turns an online match's Ranked off (small, red, left of the value) */
+                int unr = (r->rank_check || r->unranked) && row_unranked(r), tag_size = size * 55 / 100;
+                int tag_w = unr ? text_width("UNRANKED", tag_size) + gap : 0;
+                if (unr && !value[0] && r->kind == ROW_CHOICE && !plain) tag_w += S(&v, LEVEL_W); /* (a level's bar) */
+                fit_text(label, sizeof label, r->label, right - left - gap - lock_w - tag_w - (value[0] ? text_width(value, size) : 0), size);
+                if (unr) {
+                    int end = value[0] ? right - text_width(value, size) - gap : right - tag_w + text_width("UNRANKED", tag_size);
+                    text_draw(c, "UNRANKED", end - text_width("UNRANKED", tag_size), text_top_for_center(cy, tag_size), tag_size, BAD);
+                }
                 if (i == sel)
                     draw_bar(&v, X(&v, BAR_LEFT) + slide, left + text_width(label, size) + S(&v, BAR_PAD), cy, size);
                 int disabled = (r->kind == ROW_PAGE && r->page == PAGE_NONE) || r->locked;
@@ -8839,8 +8896,13 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
         draw_portrait(&v, profile_picture(), 1);
     if (has_summary(page))
         draw_battle_summary(&v, page, sel);
-    if (sel >= 0 && sel < row_count)
-        draw_description(&v, rows[sel].desc);
+    if (sel >= 0 && sel < row_count) { /* (a tagged row: why, after its own words) */
+        static char why[600];
+        const Row *sr = &rows[sel];
+        if ((sr->rank_check || sr->unranked) && row_unranked(sr))
+            snprintf(why, sizeof why, "%s%sUnranked online: this setting turns Ranked off.", sr->desc ? sr->desc : "", sr->desc ? " " : "");
+        draw_description(&v, (sr->rank_check || sr->unranked) && row_unranked(sr) ? why : sr->desc);
+    }
     if (delhold.active) {
         draw_delete_hold(&v);
         return;
@@ -9746,7 +9808,7 @@ static int run(PageId start)
                     denied_sound(); /* a guest, or full */
                 } else {
                     menu_sound(1);
-                    battle_type_defaults(&edit_gt, MODE_LAST_CAR); /* a new one starts from the game's own rules */
+                    battle_type_standard(&edit_gt, MODE_LAST_CAR); /* a new one starts as the built-in ones (Ranked online) */
                     edit_index = -1;
                     name_start(0);
                     naming.game_type = 1;
@@ -10295,6 +10357,23 @@ static void carsel_start_frame(void)
 }
 
 static int qp_open; /* (Escape's "Quit?", below: the overlay is its meanwhile) */
+/* A joiner still in car select when the host starts the match (the user's 2026-11-30: dropped after 40 s, never came in):
+ * car select left (Circle pressed for them until it closes), their car the lobby's as it was (none chosen: Random), on
+ * into the match as from the lobby */
+static int net_carsel_abort;
+static void net_carsel_leave_check(void)
+{
+    extern uint16_t rt_pad_tool[2]; /* runtime/hle.c */
+    static int t;
+    Lobby *l = netplay_lobby();
+    if (!l || lobby_is_host(l) || lobby_view(l)->starts == net_starts_seen) return;
+    if (!net_carsel_abort) {
+        net_carsel_abort = 1, t = 0;
+        fprintf(stderr, "network: the host started the match: car select left (the lobby's car)\n");
+    }
+    t++;
+    rt_pad_tool[0] = rt_pad_tool[1] = t % 20 < 4 ? 0x2000u : 0; /* (Circle, 4 VBlanks of every 20: each player's turn backed out) */
+}
 void ui_vblank(void)
 {
     static int key_held;
@@ -10304,6 +10383,7 @@ void ui_vblank(void)
     if (display_hold && M.vblanks >= display_hold_until) display_release();
     scoreboard_frame();
     if (carsel_active) carsel_start_frame();
+    if (carsel_active && net_carsel) net_carsel_leave_check();
     if (carsel_active)
         carsel_overlay(0);
     if (carsel_active && turntable_on() && !ui_carsel_live()) turntable_vblank();
@@ -13334,10 +13414,15 @@ void ui_CarSelect(CPU *c)
                 battle_type_override(NULL);
                 net_carsel_host_game = 0;
             }
-            for (int p = 0; p < play_players && p < 4; p++) {
+            for (int p = 0; p < play_players && p < 4 && !net_carsel_abort; p++) { /* (left for the host's start: as it was) */
                 net_car[p] = lobby_car[p];
                 net_skin[p] = lobby_skin[p];
                 net_ready[p] = 1;
+            }
+            if (net_carsel_abort) {
+                extern uint16_t rt_pad_tool[2];
+                rt_pad_tool[0] = rt_pad_tool[1] = 0;
+                net_carsel_abort = 0;
             }
             battle_live = 0;
             net_return = 1;
@@ -16027,6 +16112,13 @@ int ui_shot(int page, int sel, int w, int h, const char *bmp_path)
     if (getenv("TM2PC_UI_NET_GAME")) net_server.game = atoi(getenv("TM2PC_UI_NET_GAME")) % NET_GAMES; /* tests: Host Server's game */
     if (getenv("TM2PC_UI_HOSTING")) net_hosting = 1;  /* tests: the pages as a server's (Versus Tournament's title) */
     if (getenv("TM2PC_UI_PLAYLIST")) net_pl.on = 1;   /* tests: Host Server with the playlist chosen */
+    if (getenv("TM2PC_UI_RANK_TAGS")) { /* tests: the UNRANKED tags: a Deathmatch type with some changed, a private server */
+        battle_type_standard(&edit_gt, MODE_DEATHMATCH);
+        edit_gt.infinite = 1, edit_gt.ammo[0] = 5, edit_gt.health = 0, edit_gt.energy |= 1u << ENERGY_VOLLEY;
+        edit_gt.weapons &= ~1u, edit_gt.pickup_respawn = 1;
+        snprintf(edit_gt.name, sizeof edit_gt.name, "TEST");
+        net_server.visibility = 1, net_server.fixed_cpus = 2;
+    }
     if (getenv("TM2PC_NET_TOUR_CUSTOM")) net_tour_custom = 1; /* (tests: a custom co-op tournament's page) */
     if (getenv("TM2PC_TEST_ARENA_VALUE")) battle_match()->arena = atoi(getenv("TM2PC_TEST_ARENA_VALUE")); /* (tests: the arena row) */
     if (page == PAGE_NET_VOTE) { /* tests: a vote's sample cards (three built-in game types on three arenas) */
@@ -16318,6 +16410,10 @@ void ui_AiSelect(CPU *c)
     int mod_characters(void), mod_character(int i), netplay_in_match(void);
     int chars = mods_cpu_characters() && !netplay_in_match() ? mod_characters() : 0;
     if (chars > 128) chars = 128;
+    /* the skins that are on, for the Random drivers' looks (Options > Mods' Mod Skins in Random, Joodeh's 2026-11-30;
+     * offline only, as the characters): a random car is its own look or one of its skins, each as likely */
+    int mod_skins_of(int base, int *out, int max); /* vplus/mod_cars.c */
+    int skins_on = mods_cpu_skins() && !netplay_in_match(), skinned[BATTLE_DRIVERS + 1] = {0};
     if (survival_on) { /* random distinct regular cars (and characters), Minion (or Dark Tooth) the last (round 10) */
         int n = mem_r8(&M.cpu, S + 5), used[BATTLE_DRIVERS + 1] = {0}, used_mod[128] = {0};
         for (int h = 0; h < mem_r8(&M.cpu, S + 4) && h < 2; h++) used[mem_r8(&M.cpu, S + 8 + (uint32_t)h) % (BATTLE_DRIVERS + 1)] = 1;
@@ -16331,6 +16427,11 @@ void ui_AiSelect(CPU *c)
                 car = k ? pool[SDL_rand(k)] : 0;
                 if (car >= 0x20) for (int j = 0; j < chars; j++) used_mod[j] |= mod_character(j) == car;
                 else used[car] = 1;
+                int looks[32], nl = skins_on && car >= 0 && car < 0x20 ? mod_skins_of(car, looks, 32) : 0;
+                if (nl) { /* (a car once a run: its own look or a skin, the same textures' room) */
+                    int pick = SDL_rand(nl + 1);
+                    if (pick < nl) car = looks[pick];
+                }
             }
             guest_call(GA(0x80137854u), S, (uint32_t)i, (uint32_t)car, 0);
             fprintf(stderr, "survival: car %d is %s\n", i + 1, car_label(car));
@@ -16414,7 +16515,7 @@ void ui_AiSelect(CPU *c)
             for (int pass = 0; pass < 3 && !k; pass++) { /* allowed and new; allowed; any of the 12 (full: in the match only) */
                 for (int cc = 0; cc < pool_cars; cc++)
                     if (open[cc] && (pass == 2 ? cc < BATTLE_OPPONENT_CARS : (drivers >> cc) & 1) &&
-                        (full ? used[cc] : pass >= 1 || !used[cc]) && !(cc == TOUR_DARK_TOOTH && used[cc]))
+                        (full ? used[cc] : pass >= 1 || (!used[cc] && !skinned[cc])) && !(cc == TOUR_DARK_TOOTH && used[cc]))
                         pool[k++] = cc;
                 for (int j = 0; j < chars && pass < 2; j++) {
                     int m = mod_character(j) - 0x20;
@@ -16422,6 +16523,15 @@ void ui_AiSelect(CPU *c)
                 }
             }
             car = pool[SDL_rand(k)];
+            int looks[32], nl = skins_on && car >= 0 && car < 0x20 ? mod_skins_of(car, looks, 32) : 0;
+            if (nl) { /* its own look or a skin: a look whose textures are new only while the arena has room for them */
+                int opt[33], no = 0;
+                if (!full || used[car]) opt[no++] = car;
+                for (int j = 0; j < nl; j++)
+                    if (!full || used_mod[looks[j] - 0x20]) opt[no++] = looks[j];
+                if (no) car = opt[SDL_rand(no)];
+                if (car >= 0x20) skinned[mod_car_base(car)] = 1; /* (the car is here: others first, as the plain one) */
+            }
         }
         if (car >= 0x20 && car < 0x20 + 128) {
             types += !used_mod[car - 0x20];
