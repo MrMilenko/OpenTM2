@@ -121,6 +121,8 @@ int battle_match_teams(void); /* the match's teams (0 off; only Last Car Standin
 extern const char *const battle_mode_names[MODE_COUNT];
 
 void battle_type_defaults(GameType *t, int mode); /* the game's own rules */
+void battle_type_standard(GameType *t, int mode); /* the built-in types' (and a new one's): the defaults without the secret energy
+                                                   * attacks and the trade (Ranked online) */
 /* online: what a game type can never have there (Minion's volley and invisibility, the user's 2026-10-17); the host
  * applies it to the rules it sends (docs/ONLINE_PLAN.md) */
 #define BATTLE_ONLINE_NEVER_ENERGY ((1u << ENERGY_VOLLEY) | (1u << ENERGY_INVISIBILITY))

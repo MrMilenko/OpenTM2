@@ -136,13 +136,17 @@ static int builtin_count;
  * found again */
 static unsigned types_gen;
 
+void battle_type_standard(GameType *t, int mode)
+{
+    battle_type_defaults(t, mode);
+    /* the built-in types (the user's, 2026-10-30): no invisibility, Minion's volley or napalm energy attacks (trading
+     * weapons for health too: 2026-11-29); a new game type starts so too (2026-11-30: it started Unranked) */
+    t->energy &= ~(1u << ENERGY_INVISIBILITY | 1u << ENERGY_VOLLEY | 1u << ENERGY_NAPALM | 1u << ENERGY_TRADE);
+}
 static GameType *add_builtin(const char *name, int mode, const char *desc)
 {
     GameType *t = &builtin[builtin_count];
-    battle_type_defaults(t, mode);
-    /* the built-in types (the user's, 2026-10-30): no invisibility, Minion's volley or napalm energy attacks */
-    t->energy &= ~(1u << ENERGY_INVISIBILITY | 1u << ENERGY_VOLLEY | 1u << ENERGY_NAPALM | 1u << ENERGY_TRADE); /* (trading weapons for
-                                                                    * health too: the user's 2026-11-29) */
+    battle_type_standard(t, mode);
     snprintf(t->name, sizeof t->name, "%s", name);
     /* (said, so the secret ones off are not taken for a bug: the user's 2026-11-25) */
     snprintf(builtin_desc_text[builtin_count], sizeof builtin_desc_text[0], "%s Napalm, Minion's volley, invisibility, and trading weapons for health are off.",

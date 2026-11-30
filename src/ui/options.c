@@ -3094,9 +3094,7 @@ static int row_unranked(const Row *r)
     if (r->unranked) return r->unranked(r->arg, cur);
     if (r->rank_check != 1 || !r->set || cur < 0 || cur >= r->count) return 0;
     GameType d;
-    battle_type_defaults(&d, edit_gt.mode);
-    d.energy &= ~(1u << ENERGY_TRADE | 1u << ENERGY_VOLLEY | 1u << ENERGY_INVISIBILITY | 1u << ENERGY_NAPALM); /* (as the built-in
-                                                                     * types have them: the secret ones and the trade off) */
+    battle_type_standard(&d, edit_gt.mode);
     if (gt_unranked(&d)) return 0; /* (the mode itself: Gun Game, its Mode row says so) */
     GameType keep = edit_gt;
     int rb = rebuild_page, ch = changed;
@@ -9810,7 +9808,7 @@ static int run(PageId start)
                     denied_sound(); /* a guest, or full */
                 } else {
                     menu_sound(1);
-                    battle_type_defaults(&edit_gt, MODE_LAST_CAR); /* a new one starts from the game's own rules */
+                    battle_type_standard(&edit_gt, MODE_LAST_CAR); /* a new one starts as the built-in ones (Ranked online) */
                     edit_index = -1;
                     name_start(0);
                     naming.game_type = 1;
@@ -16115,7 +16113,7 @@ int ui_shot(int page, int sel, int w, int h, const char *bmp_path)
     if (getenv("TM2PC_UI_HOSTING")) net_hosting = 1;  /* tests: the pages as a server's (Versus Tournament's title) */
     if (getenv("TM2PC_UI_PLAYLIST")) net_pl.on = 1;   /* tests: Host Server with the playlist chosen */
     if (getenv("TM2PC_UI_RANK_TAGS")) { /* tests: the UNRANKED tags: a Deathmatch type with some changed, a private server */
-        battle_type_defaults(&edit_gt, MODE_DEATHMATCH);
+        battle_type_standard(&edit_gt, MODE_DEATHMATCH);
         edit_gt.infinite = 1, edit_gt.ammo[0] = 5, edit_gt.health = 0, edit_gt.energy |= 1u << ENERGY_VOLLEY;
         edit_gt.weapons &= ~1u, edit_gt.pickup_respawn = 1;
         snprintf(edit_gt.name, sizeof edit_gt.name, "TEST");
