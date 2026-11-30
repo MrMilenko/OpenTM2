@@ -19,12 +19,20 @@
 enum { LM_LIST = LOBBY_EXT_FIRST, LM_ASK, LM_FILES, LM_PART, LM_FAIL };
 enum { PART_BYTES = 8192 };
 
+/* a bit for each of the server's mods (LOBBY_MODS_MAX of them; 32 until v1.1.3, Joodeh's: a server listed only 32) */
+enum { MASK_WORDS = (LOBBY_MODS_MAX + 31) / 32 };
+typedef struct { uint32_t w[MASK_WORDS]; } Mask;
+static int mask_get(const Mask *m, int i) { return i >= 0 && i < LOBBY_MODS_MAX && (m->w[i >> 5] >> (i & 31) & 1); }
+static void mask_set(Mask *m, int i) { if (i >= 0 && i < LOBBY_MODS_MAX) m->w[i >> 5] |= 1u << (i & 31); }
+static void mask_clr(Mask *m, int i) { if (i >= 0 && i < LOBBY_MODS_MAX) m->w[i >> 5] &= ~(1u << (i & 31)); }
+static int mask_any(const Mask *m) { for (int k = 0; k < MASK_WORDS; k++) if (m->w[k]) return 1; return 0; }
+
 static Lobby *bound;
 static LobbyMod list[LOBBY_MODS_MAX];
 static int list_n, list_known;
 static struct {              /* (host) each machine's downloads */
     int listed;              /* the list sent since it came */
-    uint32_t want;           /* the mods it asked for, a bit each */
+    Mask want;               /* the mods it asked for, a bit each */
     int mod, file, nfiles;   /* the one on its way (mod -1: none) */
     long off;
     ModFile files[MOD_FILES_MAX];
@@ -32,7 +40,7 @@ static struct {              /* (host) each machine's downloads */
 } serve[SES_MAX_NODES];
 static ModReceive rx;        /* (a machine) the mod coming in */
 static int rx_mod = -1, state;
-static uint32_t asked;
+static Mask asked;
 static long done_bytes, total_bytes, limit_bytes;
 static char why[160];
 
@@ -69,7 +77,7 @@ static int have(int i) { return mods_find(list[i].uid, list[i].fingerprint) >= 0
 /* ---- a machine: the list, the download ---- */
 static void ask_next_check(void)
 {
-    if (asked) return;
+    if (mask_any(&asked)) return;
     mods_rescan(); /* (the new ones in mods/) */
     for (int i = 0; i < list_n; i++)
         if (!have(i)) {
@@ -119,7 +127,7 @@ static void got_list(const uint8_t *d, int len)
 static void got_files(const uint8_t *d, int len)
 {
     const uint8_t *r = d + 3, *end = d + len;
-    if (len < 3 || d[1] >= list_n || !(asked & 1u << d[1]) || state != LOBBY_MODS_DOWNLOADING) return;
+    if (len < 3 || d[1] >= list_n || !mask_get(&asked, d[1]) || state != LOBBY_MODS_DOWNLOADING) return;
     int i = d[1], n = d[2];
     ModFile files[MOD_FILES_MAX];
     for (int k = 0; k < n && k < MOD_FILES_MAX; k++) {
@@ -158,7 +166,7 @@ static void got_part(const uint8_t *d, int len)
         return;
     }
     fprintf(stderr, "mods: %s downloaded (%s)\n", list[rx_mod].name, where);
-    asked &= ~(1u << rx_mod);
+    mask_clr(&asked, rx_mod);
     rx_mod = -1;
     ask_next_check();
 }
@@ -166,10 +174,12 @@ static void got_part(const uint8_t *d, int len)
 /* ---- the host ---- */
 static void got_ask(int from, const uint8_t *d, int len)
 {
-    if (len < 5 || from < 0 || from >= SES_MAX_NODES) return;
-    uint32_t want = get32(d + 1);
-    if (list_n < 32) want &= (1u << list_n) - 1;
-    serve[from].want |= want;
+    if (len < 1 + 4 * MASK_WORDS || from < 0 || from >= SES_MAX_NODES) return;
+    for (int k = 0; k < MASK_WORDS; k++) {
+        uint32_t want = get32(d + 1 + 4 * k);
+        for (int b = 0; b < 32; b++)
+            if (want >> b & 1 && 32 * k + b < list_n) mask_set(&serve[from].want, 32 * k + b);
+    }
 }
 static void send_list(int to)
 {
@@ -192,15 +202,15 @@ static void serve_one(int n) /* (host) the next piece for machine n */
 {
     if (serve[n].mod < 0) {
         int i = 0;
-        while (i < list_n && !(serve[n].want & 1u << i)) i++;
-        if (i >= list_n) { serve[n].want = 0; return; }
+        while (i < list_n && !mask_get(&serve[n].want, i)) i++;
+        if (i >= list_n) { memset(&serve[n].want, 0, sizeof serve[n].want); return; }
         int local = mods_find(list[i].uid, list[i].fingerprint);
         uint64_t fp;
         serve[n].nfiles = local < 0 ? -1 : mod_package(mods_get(local)->dir, list[i].kind, serve[n].files, MOD_FILES_MAX, &fp);
         if (serve[n].nfiles <= 0 || fp != list[i].fingerprint) { /* (changed or gone since the server started) */
             uint8_t m[2] = {LM_FAIL, (uint8_t)i};
             lobby_ext_send(bound, n, m, 2);
-            serve[n].want &= ~(1u << i);
+            mask_clr(&serve[n].want, i);
             return;
         }
         snprintf(serve[n].dir, sizeof serve[n].dir, "%s", mods_get(local)->dir);
@@ -221,7 +231,7 @@ static void serve_one(int n) /* (host) the next piece for machine n */
         return;
     }
     int i = serve[n].mod, k = serve[n].file;
-    if (k >= serve[n].nfiles) { serve[n].want &= ~(1u << i); serve[n].mod = -1; return; }
+    if (k >= serve[n].nfiles) { mask_clr(&serve[n].want, i); serve[n].mod = -1; return; }
     static uint8_t m[9 + PART_BYTES];
     char path[800];
     snprintf(path, sizeof path, "%s%s", serve[n].dir, serve[n].files[k].name);
@@ -232,7 +242,7 @@ static void serve_one(int n) /* (host) the next piece for machine n */
         if (f) fclose(f);
         uint8_t fm[2] = {LM_FAIL, (uint8_t)i};
         lobby_ext_send(bound, n, fm, 2);
-        serve[n].want &= ~(1u << i);
+        mask_clr(&serve[n].want, i);
         serve[n].mod = -1;
         return;
     }
@@ -289,6 +299,12 @@ void lobby_mods_attach(Lobby *l)
     set_online();
     state = LOBBY_MODS_READY;
     if (list_n) fprintf(stderr, "mods: this server uses %d mod%s\n", list_n, list_n == 1 ? "" : "s");
+    int on = 0; /* (more on than a server lists: said, not left out silently) */
+    for (int i = 0; i < mods_count(); i++) {
+        const Mod *m = mods_get(i);
+        on += (m->kind == MOD_SKIN || m->kind == MOD_CHARACTER || m->kind == MOD_ARENA) && mod_on(m);
+    }
+    if (on > list_n) fprintf(stderr, "mods: %d mods on, a server takes %d: the last %d left out\n", on, LOBBY_MODS_MAX, on - list_n);
 }
 void lobby_mods_detach(void)
 {
@@ -297,7 +313,7 @@ void lobby_mods_detach(void)
     bound = NULL;
     list_n = list_known = 0;
     rx_mod = -1;
-    asked = 0;
+    memset(&asked, 0, sizeof asked);
     done_bytes = total_bytes = 0;
     why[0] = 0;
     state = LOBBY_MODS_NONE;
@@ -310,9 +326,9 @@ void lobby_mods_frame(void)
     const LobbyView *v = lobby_view(bound);
     int me = lobby_node(bound);
     for (int n = 0; n < SES_MAX_NODES; n++) {
-        if (n == me || !v->m[n].present) { serve[n].listed = 0; serve[n].want = 0; serve[n].mod = -1; continue; }
+        if (n == me || !v->m[n].present) { serve[n].listed = 0; memset(&serve[n].want, 0, sizeof serve[n].want); serve[n].mod = -1; continue; }
         if (!serve[n].listed) { send_list(n); serve[n].listed = 1; }
-        if (serve[n].want) serve_one(n);
+        if (mask_any(&serve[n].want)) serve_one(n);
     }
 }
 int lobby_mods_count(void) { return list_n; }
@@ -329,10 +345,10 @@ int lobby_mods_missing(long *bytes)
 void lobby_mods_download(long limit)
 {
     if (!bound || lobby_is_host(bound) || state != LOBBY_MODS_ASK) return;
-    asked = 0;
+    memset(&asked, 0, sizeof asked);
     total_bytes = done_bytes = 0;
     for (int i = 0; i < list_n; i++)
-        if (!have(i)) { asked |= 1u << i; total_bytes += list[i].bytes; }
+        if (!have(i)) { mask_set(&asked, i); total_bytes += list[i].bytes; }
     limit_bytes = limit;
     if (limit > 0 && total_bytes > limit) {
         char t[160];
@@ -340,10 +356,10 @@ void lobby_mods_download(long limit)
         fail(t);
         return;
     }
-    uint8_t m[5];
+    uint8_t m[1 + 4 * MASK_WORDS];
     m[0] = LM_ASK;
-    put32(m + 1, asked);
-    lobby_ext_send(bound, lobby_host_node(bound), m, 5);
+    for (int k = 0; k < MASK_WORDS; k++) put32(m + 1 + 4 * k, asked.w[k]);
+    lobby_ext_send(bound, lobby_host_node(bound), m, (int)sizeof m);
     state = LOBBY_MODS_DOWNLOADING;
 }
 int lobby_mods_state(long *done, long *total, const char **reason)
