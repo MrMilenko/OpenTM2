@@ -900,9 +900,81 @@ static void wh_disc_sector(uint32_t lba, uint8_t *sec)
         for (uint32_t i = 0; i < wh.f[k].n; i++)
             if (lba == wh.f[k].lba + wh.f[k].off[i] / 2048) sec[wh.f[k].off[i] % 2048] = wh.f[k].val[i];
 }
+/* Paris's hidden password sign (Vanilla Plus "Paris password sign", the user's 2026-11-29): a 64x64 4-bit TIM in
+ * TMS\PARIS.TMS whose arrows are in the wrong order; Gibbers's painting fixes them. Found by its pixels' FNV-1a (so another
+ * disc's or a mod's is left alone), and only the bytes his painting changes are kept here (2 pixels a byte, the left in
+ * the low nibble; the sign's own 16 colors). */
+static const struct { uint16_t off; uint8_t val; } paris_sign[] = {
+    {426, 0x99}, {427, 0x99}, {435, 0xBA}, {436, 0x9A}, {455, 0xDA}, {456, 0x9D}, {457, 0x99}, {458, 0x99},
+    {459, 0x99}, {461, 0xDD}, {462, 0x9A}, {464, 0x99}, {465, 0x99}, {466, 0xC9}, {467, 0xBB}, {468, 0xCB},
+    {470, 0x99}, {471, 0x99}, {487, 0xBB}, {488, 0xCB}, {489, 0x99}, {490, 0x99}, {491, 0x99}, {492, 0xC9},
+    {493, 0xBB}, {494, 0x9B}, {496, 0x99}, {497, 0x99}, {498, 0xD9}, {499, 0xBB}, {500, 0xDB}, {501, 0x99},
+    {502, 0x99}, {503, 0x99}, {519, 0xBA}, {520, 0xDB}, {521, 0x99}, {522, 0x99}, {523, 0x99}, {524, 0xD9},
+    {525, 0xBB}, {526, 0x9A}, {528, 0x99}, {529, 0x99}, {530, 0xB9}, {531, 0xBB}, {532, 0xBB}, {533, 0x99},
+    {534, 0x99}, {535, 0x99}, {551, 0xBC}, {552, 0xBB}, {553, 0x99}, {554, 0x99}, {555, 0x99}, {556, 0xB9},
+    {557, 0xBB}, {558, 0x9C}, {560, 0x99}, {561, 0x99}, {562, 0xBA}, {563, 0xBB}, {564, 0xBB}, {565, 0x9A},
+    {566, 0x99}, {567, 0x99}, {583, 0xD9}, {584, 0xBB}, {585, 0x9A}, {586, 0x99}, {587, 0x99}, {588, 0xBA},
+    {589, 0xDB}, {592, 0x99}, {593, 0x99}, {594, 0xBD}, {595, 0xAB}, {596, 0xBB}, {597, 0x9D}, {598, 0x99},
+    {615, 0xC9}, {616, 0xBB}, {617, 0x9D}, {618, 0x99}, {619, 0x99}, {620, 0xBD}, {621, 0xCB}, {624, 0x99},
+    {625, 0xC9}, {626, 0xBB}, {627, 0x9D}, {628, 0xBD}, {629, 0xCB}, {630, 0x99}, {648, 0xBB}, {649, 0xCB},
+    {650, 0x99}, {651, 0xC9}, {652, 0xBB}, {653, 0x9B}, {657, 0xD9}, {658, 0xBB}, {659, 0x9A}, {660, 0xBA},
+    {661, 0xDB}, {662, 0x99}, {680, 0xBA}, {681, 0xDB}, {682, 0x99}, {683, 0xD9}, {685, 0x9A}, {689, 0xBC},
+    {690, 0xBB}, {691, 0x9C}, {692, 0xBC}, {694, 0x9C}, {712, 0xBC}, {713, 0xBB}, {714, 0x9C}, {715, 0xBC},
+    {717, 0x9C}, {721, 0xBA}, {722, 0xDB}, {723, 0x99}, {724, 0xD9}, {726, 0x9A}, {744, 0xD9}, {745, 0xBB},
+    {746, 0x9A}, {747, 0xBA}, {748, 0xDB}, {749, 0x99}, {753, 0xBB}, {754, 0xCB}, {755, 0x99}, {756, 0xC9},
+    {757, 0xBB}, {758, 0x9B}, {775, 0x99}, {776, 0xC9}, {777, 0xBB}, {778, 0x9D}, {779, 0xBD}, {780, 0xCB},
+    {781, 0x99}, {784, 0xC9}, {785, 0xBB}, {786, 0x9D}, {787, 0x99}, {788, 0x99}, {789, 0xBD}, {790, 0xCB},
+    {807, 0x99}, {808, 0x99}, {809, 0xBD}, {810, 0xAB}, {811, 0xBB}, {812, 0x9D}, {813, 0x99}, {816, 0xD9},
+    {817, 0xBB}, {818, 0x9A}, {819, 0x99}, {820, 0x99}, {821, 0xBA}, {822, 0xDB}, {839, 0x99}, {840, 0x99},
+    {841, 0xBA}, {842, 0xBB}, {843, 0xBB}, {844, 0x9A}, {845, 0x99}, {846, 0x99}, {848, 0xBC}, {849, 0xBB},
+    {850, 0x99}, {851, 0x99}, {852, 0x99}, {853, 0xB9}, {854, 0xBB}, {855, 0x9C}, {871, 0x99}, {872, 0x99},
+    {873, 0xB9}, {874, 0xBB}, {875, 0xBB}, {876, 0x99}, {877, 0x99}, {878, 0x99}, {880, 0xBA}, {881, 0xDB},
+    {882, 0x99}, {883, 0x99}, {884, 0x99}, {885, 0xD9}, {886, 0xBB}, {887, 0x9A}, {903, 0x99}, {904, 0x99},
+    {905, 0xD9}, {906, 0xBB}, {907, 0xDB}, {908, 0x99}, {909, 0x99}, {910, 0x99}, {912, 0xBB}, {913, 0xCB},
+    {914, 0x99}, {915, 0x99}, {916, 0x99}, {917, 0xC9}, {918, 0xBB}, {919, 0x9B}, {935, 0x99}, {936, 0x99},
+    {937, 0xC9}, {938, 0xBB}, {939, 0xCB}, {941, 0x99}, {942, 0x99}, {944, 0xDA}, {945, 0x9D}, {946, 0x99},
+    {947, 0x99}, {948, 0x99}, {950, 0xDD}, {951, 0x9A}, {970, 0xBA}, {971, 0x9A}, {979, 0x99}, {980, 0x99},
+};
+static struct { int ready; uint32_t lba, pix; } paris;
+static void paris_find(void)
+{
+    paris.ready = -1;
+    uint32_t lba, size;
+    if (!cd_find_file("\\TMS\\PARIS.TMS;1", &lba, &size) && !cd_find_file("TMS/PARIS.TMS", &lba, &size)) return;
+    if (size > 0x100000) return;
+    uint8_t *data = malloc(size + 2048);
+    if (!data) return;
+    for (uint32_t s = 0; s * 2048 < size; s++)
+        if (!cd_read_sector(lba + s, data + s * 2048)) { free(data); return; }
+    for (uint32_t t = 0; t + 0x40 < size; t += 4) { /* each 4-bit TIM with a CLUT: magic 0x10, flags 8 */
+        if (data[t] != 0x10 || data[t + 1] || data[t + 2] || data[t + 3] || data[t + 4] != 8) continue;
+        uint32_t clut_len = data[t + 8] | data[t + 9] << 8 | data[t + 10] << 16;
+        uint32_t img = t + 8 + clut_len;
+        if (clut_len < 12 || img + 12 + 2048 > size) continue;
+        if ((data[img + 8] | data[img + 9] << 8) * 4 != 64 || (data[img + 10] | data[img + 11] << 8) != 64) continue;
+        uint32_t h = 0x811C9DC5u;
+        for (uint32_t k = 0; k < 2048; k++) h = (h ^ data[img + 12 + k]) * 0x01000193u;
+        if (h != 0x62CB78F1u) continue;
+        paris.lba = lba, paris.pix = img + 12, paris.ready = 1;
+        if (M.trace || getenv("TM2PC_PARIS_DEBUG")) fprintf(stderr, "vplus: paris's password sign at %u in TMS/PARIS.TMS\n", paris.pix);
+        break;
+    }
+    free(data);
+}
+static void paris_disc_sector(uint32_t lba, uint8_t *sec)
+{
+    if (!vp_on(VP_PARIS_SIGN)) return;
+    if (!paris.ready) paris_find();
+    if (paris.ready < 0) return;
+    for (size_t i = 0; i < sizeof paris_sign / sizeof paris_sign[0]; i++) {
+        uint32_t o = paris.pix + paris_sign[i].off;
+        if (lba == paris.lba + o / 2048) sec[o % 2048] = paris_sign[i].val;
+    }
+}
 void vp_disc_sector(uint32_t lba, uint8_t *sec)
 {
     wh_disc_sector(lba, sec);
+    paris_disc_sector(lba, sec);
     if (!vp_on(VP_AXEL_EYES)) return;
     if (!axel.ready) axel_find();
     if (axel.ready < 0) return;
