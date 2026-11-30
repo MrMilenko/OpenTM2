@@ -139,6 +139,7 @@ add_executable(tm2pc
     src/vplus/hill_spots.c
     src/vplus/secret_routes.c
     src/vplus/killcam.c
+    src/vplus/replay.c
     src/vplus/podium.c
     src/vplus/humans.c
     src/vplus/render_stats.c

@@ -1,0 +1,368 @@
+/* Replays (docs/REPLAYS.md): every match recorded, offline and online, into replays/ beside the game.
+ *
+ * The game is deterministic (the kill cam and rollback depend on it), so a replay is a keyframe (the whole machine as a
+ * joining PC is sent it, net/game_tm2.c net_state_whole) at each battle's start and after anything the inputs do not
+ * carry (a resync's state), then every frame's inputs as the kill cam records them (killcam_input: per human, its pad,
+ * steering, easy buttons and throttle, and which of them the frame read) with the frame's cars' hash (the check while
+ * playing). Frames are written 4 seconds behind the live one: a frame rollback runs again is written as it finally ran.
+ *
+ * The file: chunks, each a tag byte and a 32-bit length, then its bytes:
+ *   'H' the header: "key = value" lines (the version, the date, online, the Vanilla Plus values, the mods)
+ *   'B' a battle's start: "key = value" lines (the arena, the game type, the players)
+ *   'K' a keyframe: u32 frame, then the state ('Z' as the network's)
+ *   'F' frames: u32 first frame, u32 count, u32 raw length, then the deflated frames: each u32 cars' hash, u64 the words
+ *       read (bit 4 * human + kind), then those words (u32 each)
+ *   'E' a battle's end: "key = value" lines (the result)
+ * Settings ([replays]): record (on / off), keep (how many unnamed ones are kept: the oldest goes first). A replay's file
+ * named "auto_*" is the recorder's; renamed, it is the player's and never removed. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <SDL3/SDL.h>
+#include "runtime/runtime.h"
+#include "runtime/update.h"
+#include "mods/mods.h"
+#include "vplus.h"
+#include "miniz.h"
+
+size_t net_state_whole(uint8_t **out);              /* net/game_tm2.c */
+int netplay_in_match(void);
+int killcam_rec_get(uint64_t frame, uint32_t v[16][4], uint8_t set[16][4], uint32_t *hash); /* vplus/killcam.c */
+const char *ui_folder(void);                         /* ui/options.c */
+extern int rbs_resimulating;
+
+enum { LAG = 240, BLOCK = 600, IDLE_CLOSE = 120 * 60 }; /* (frames: 4 s behind; 10 s a block; 2 minutes out of battle) */
+static int rec_on = 1, keep_n = 20;
+static struct {
+    FILE *f;
+    char path[700];
+    int battles;
+    uint64_t next;        /* the next frame to write */
+    int have_key;         /* this battle has a keyframe */
+    uint8_t *blk;         /* the frames waiting (raw) */
+    size_t blk_n, blk_cap;
+    uint64_t blk_first;
+    int blk_frames;
+    uint64_t idle;        /* frames out of battle since the last one */
+} R;
+
+static void play_check(void);
+static void play_frame(uint64_t frame);
+int replay_playing(void);
+int replay_recording(void) { return R.f != NULL; }
+void replays_ini_key(const char *key, const char *val)
+{
+    if (!SDL_strcasecmp(key, "record")) rec_on = SDL_strcasecmp(val, "off") != 0;
+    else if (!SDL_strcasecmp(key, "keep")) { keep_n = atoi(val); if (keep_n < 1) keep_n = 1; if (keep_n > 500) keep_n = 500; }
+}
+void replays_ini_write(FILE *f)
+{
+    fprintf(f, "[replays]\n; record: every match recorded into replays/ (on or off)\n");
+    fprintf(f, "record = %s\n", rec_on ? "on" : "off");
+    fprintf(f, "; keep: how many recorded replays are kept (the oldest goes first; a renamed one is always kept)\n");
+    fprintf(f, "keep = %d\n", keep_n);
+}
+int replays_record(void) { return rec_on; }
+void replays_set_record(int on) { rec_on = on != 0; }
+int replays_keep(void) { return keep_n; }
+void replays_set_keep(int n) { keep_n = n < 1 ? 1 : n > 500 ? 500 : n; }
+
+void replay_shutdown(void);
+static void chunk(char tag, const void *p, size_t n)
+{
+    if (!R.f) return;
+    uint32_t len = (uint32_t)n;
+    fputc(tag, R.f);
+    fwrite(&len, 4, 1, R.f);
+    if (n) fwrite(p, 1, n, R.f);
+}
+static void chunk_text(char tag, const char *s) { chunk(tag, s, strlen(s)); }
+
+/* the oldest of the recorder's own past `keep`, removed */
+static void prune(void)
+{
+    char dir[700];
+    snprintf(dir, sizeof dir, "%sreplays", ui_folder());
+    int n = 0;
+    char **names = SDL_GlobDirectory(dir, "auto_*.tm2r", 0, &n);
+    if (!names) return;
+    /* (their names are their dates, oldest first) */
+    qsort(names, (size_t)n, sizeof *names, (int (*)(const void *, const void *))strcmp);
+    for (int i = 0; i + keep_n < n; i++) {
+        char p[900];
+        snprintf(p, sizeof p, "%s/%s", dir, names[i]);
+        if (strcmp(p, R.path)) remove(p);
+    }
+    SDL_free(names);
+}
+
+static void flush_block(void)
+{
+    if (!R.blk_frames || !R.f) return;
+    mz_ulong z = mz_compressBound((mz_ulong)R.blk_n);
+    uint8_t *out = malloc(12 + z);
+    if (out && mz_compress2(out + 12, &z, R.blk, (mz_ulong)R.blk_n, 6) == MZ_OK) {
+        uint32_t first = (uint32_t)R.blk_first, count = (uint32_t)R.blk_frames, raw = (uint32_t)R.blk_n;
+        memcpy(out, &first, 4); memcpy(out + 4, &count, 4); memcpy(out + 8, &raw, 4);
+        chunk('F', out, 12 + z);
+    }
+    free(out);
+    R.blk_n = 0;
+    R.blk_frames = 0;
+    fflush(R.f);
+}
+static void put_frame(uint64_t frame)
+{
+    uint32_t v[16][4], hash;
+    uint8_t set[16][4];
+    if (!killcam_rec_get(frame, v, set, &hash)) return;
+    if (!R.blk_frames) R.blk_first = frame;
+    if (R.blk_cap < R.blk_n + 12 + 256 && !(R.blk = realloc(R.blk, R.blk_cap = R.blk_n + 65536))) { R.blk_cap = R.blk_n = 0; return; }
+    uint64_t mask = 0;
+    for (int h = 0; h < 16; h++) for (int k = 0; k < 4; k++) if (set[h][k]) mask |= 1ull << (4 * h + k);
+    memcpy(R.blk + R.blk_n, &hash, 4); R.blk_n += 4;
+    memcpy(R.blk + R.blk_n, &mask, 8); R.blk_n += 8;
+    for (int h = 0; h < 16; h++) for (int k = 0; k < 4; k++)
+        if (set[h][k]) { memcpy(R.blk + R.blk_n, &v[h][k], 4); R.blk_n += 4; }
+    if (++R.blk_frames >= BLOCK) flush_block();
+}
+
+static void header(void)
+{
+    char t[8192], *w = t, *end = t + sizeof t;
+    time_t now = time(NULL);
+    struct tm tm = *localtime(&now);
+    w += snprintf(w, (size_t)(end - w), "format = 1\nversion = %s\ndate = %04d-%02d-%02d %02d:%02d\nonline = %d\n",
+                  update_current(), tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, netplay_in_match());
+    for (int i = 0; i < VP_COUNT && w < end - 64; i++) w += snprintf(w, (size_t)(end - w), "vp %s = %d\n", vp_changes[i].key, vp_value((VpChangeId)i));
+    for (int i = 0; i < mods_count() && w < end - 96; i++) {
+        const Mod *m = mods_get(i);
+        if (mod_on(m)) w += snprintf(w, (size_t)(end - w), "mod = %s %016llx %s\n", m->uid, m->fingerprint, m->name);
+    }
+    chunk_text('H', t);
+}
+static void open_file(void)
+{
+    char dir[700];
+    snprintf(dir, sizeof dir, "%sreplays", ui_folder());
+    SDL_CreateDirectory(dir);
+    time_t now = time(NULL);
+    struct tm tm = *localtime(&now);
+    snprintf(R.path, sizeof R.path, "%s/auto_%04d%02d%02d_%02d%02d%02d.tm2r", dir, tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+             tm.tm_hour, tm.tm_min, tm.tm_sec);
+    static int at_exit;
+    if (!at_exit) { at_exit = 1; atexit(replay_shutdown); }
+    R.f = fopen(R.path, "wb");
+    if (!R.f) { fprintf(stderr, "replay: cannot write %s\n", R.path); return; }
+    fwrite("OTM2RPL1", 1, 8, R.f);
+    header();
+    R.battles = 0;
+    fprintf(stderr, "replay: recording into %s\n", R.path);
+    prune();
+}
+static void close_file(void)
+{
+    if (!R.f) return;
+    flush_block();
+    fclose(R.f);
+    R.f = NULL;
+    fprintf(stderr, "replay: %s done (%d battle%s)\n", R.path, R.battles, R.battles == 1 ? "" : "s");
+}
+
+static void keyframe(uint64_t frame)
+{
+    uint8_t *z = NULL;
+    uint64_t t0 = SDL_GetTicksNS();
+    size_t n = net_state_whole(&z);
+    if (!n) { free(z); fprintf(stderr, "replay: no keyframe at frame %llu\n", (unsigned long long)frame); return; }
+    flush_block();
+    uint8_t *c = malloc(4 + n);
+    if (c) {
+        uint32_t f = (uint32_t)frame;
+        memcpy(c, &f, 4);
+        memcpy(c + 4, z, n);
+        chunk('K', c, 4 + n);
+        free(c);
+    }
+    free(z);
+    R.have_key = 1;
+    R.next = frame;
+    fprintf(stderr, "replay: keyframe at frame %llu (%u KB in %.0f ms)\n", (unsigned long long)frame, (unsigned)(n / 1024),
+            (SDL_GetTicksNS() - t0) / 1e6);
+}
+
+/* killcam_frame, each live battle frame's start (frame: the frame about to run) */
+void replay_battle_frame(uint64_t frame)
+{
+    R.idle = 0;
+    play_check();
+    if (replay_playing()) { play_frame(frame); return; } /* (a replay playing is not recorded) */
+    if (!rec_on && !R.f) return;
+    if (rbs_resimulating) return;
+    if (frame == 0 || !R.have_key) {
+        if (!R.f) open_file();
+        if (!R.f) return;
+        if (frame == 0) { /* a battle's start */
+            flush_block();
+            char b[256];
+            snprintf(b, sizeof b, "battle = %d\narena = %d\n", R.battles, mem_r8(&M.cpu, GA(0x8016475Cu) + 24));
+            chunk_text('B', b);
+            R.battles++;
+        }
+        keyframe(frame);
+        return;
+    }
+    while (R.next + LAG < frame) put_frame(R.next++);
+}
+/* net/game_tm2.c: the host's state just put in place (a joining PC's battle start, a resync) */
+void replay_state_loaded(void)
+{
+    int killcam_battle_frame(void);
+    if (!R.f) return;
+    flush_block();
+    keyframe((uint64_t)killcam_battle_frame());
+}
+/* the battle over (its results: ui/options.c; else killcam_frame out of battle): its last frames, its result */
+static void play_report(void);
+void replay_battle_over(const char *result)
+{
+    play_report();
+    if (!R.have_key) return;
+    int killcam_battle_frame(void);
+    uint64_t last = (uint64_t)killcam_battle_frame(); /* (the frames the kill cam recorded: its ring still holds them) */
+    while (R.next < last) put_frame(R.next++);
+    flush_block();
+    char e[200];
+    snprintf(e, sizeof e, "frames = %llu\nresult = %s\n", (unsigned long long)last, result ? result : "");
+    chunk_text('E', e);
+    fflush(R.f);
+    R.have_key = 0;
+}
+/* killcam_frame, out of battle: the battle's last frames written; a while out of battle, the file closed */
+void replay_out_of_battle(void)
+{
+    replay_battle_over(NULL);
+    if (R.f && ++R.idle > IDLE_CLOSE) close_file();
+}
+void replay_shutdown(void) { if (R.have_key) replay_out_of_battle(); close_file(); }
+
+/* ---- playback (for now tests: TM2PC_REPLAY_PLAY=<file>, the next battle replaced by the file's first: its keyframe put
+ * in place at the battle's start, then its frames' inputs; each frame's cars checked against the recorded hash) ---- */
+typedef struct { uint32_t hash; uint64_t mask; uint32_t v[64]; } PFrame;
+static struct {
+    int tried, on, ended;
+    uint8_t *key; size_t key_n; uint64_t key_frame;
+    PFrame *fr; uint64_t first, n;
+    uint64_t parted;      /* the first frame whose cars differed (+1), 0 none */
+    uint64_t checked;
+} P;
+int netplay_in_match(void);
+static int play_load(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END);
+    long len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t *d = len > 8 ? malloc((size_t)len) : NULL;
+    if (!d || fread(d, 1, (size_t)len, f) != (size_t)len || memcmp(d, "OTM2RPL1", 8)) { fclose(f); free(d); return 0; }
+    fclose(f);
+    size_t i = 8;
+    int battle = -1, frames_seen = 0;
+    while (i + 5 <= (size_t)len) {
+        char tag = (char)d[i];
+        uint32_t n;
+        memcpy(&n, d + i + 1, 4);
+        const uint8_t *b = d + i + 5;
+        if (i + 5 + n > (size_t)len) break;
+        i += 5 + n;
+        if (tag == 'B') { if (++battle > 0) break; continue; }
+        if (battle != 0) continue;
+        if (tag == 'K' && !frames_seen && n > 4) { /* (the battle's start: the last keyframe before its frames) */
+            free(P.key);
+            P.key = malloc(n - 4);
+            memcpy(P.key, b + 4, n - 4);
+            P.key_n = n - 4;
+            uint32_t fr;
+            memcpy(&fr, b, 4);
+            P.key_frame = fr;
+        } else if (tag == 'F' && n > 12) {
+            uint32_t first, count, raw;
+            memcpy(&first, b, 4); memcpy(&count, b + 4, 4); memcpy(&raw, b + 8, 4);
+            uint8_t *u = malloc(raw);
+            mz_ulong ul = raw;
+            if (!u || mz_uncompress(u, &ul, b + 12, n - 12) != MZ_OK) { free(u); continue; }
+            if (!frames_seen) P.first = first;
+            frames_seen = 1;
+            uint64_t need = first + count - P.first;
+            if (need > P.n) { P.fr = realloc(P.fr, need * sizeof *P.fr); memset(P.fr + P.n, 0, (need - P.n) * sizeof *P.fr); P.n = need; }
+            const uint8_t *r = u;
+            for (uint32_t k = 0; k < count && r + 12 <= u + ul; k++) {
+                PFrame *pf = &P.fr[first + k - P.first];
+                memcpy(&pf->hash, r, 4); memcpy(&pf->mask, r + 4, 8); r += 12;
+                for (int j = 0; j < 64; j++) if (pf->mask >> j & 1) { memcpy(&pf->v[j], r, 4); r += 4; }
+            }
+            free(u);
+        } else if (tag == 'E') break;
+    }
+    free(d);
+    fprintf(stderr, "replay: %s: keyframe at frame %llu (%u KB), frames %llu..%llu\n", path, (unsigned long long)P.key_frame,
+            (unsigned)(P.key_n / 1024), (unsigned long long)P.first, (unsigned long long)(P.first + P.n));
+    return P.key != NULL && P.n > 0;
+}
+int replay_playing(void) { return P.on; }
+/* replay_battle_frame's: a live frame's start while a replay plays */
+static void play_frame(uint64_t frame)
+{
+    int net_state_whole_load(const uint8_t *in, size_t len);
+    if (frame == 0 && !P.checked) {
+        if (!net_state_whole_load(P.key, P.key_n)) { fprintf(stderr, "replay: the keyframe did not load\n"); P.on = 0; return; }
+        fprintf(stderr, "replay: playing from frame %llu\n", (unsigned long long)P.key_frame);
+        P.checked = 1;
+        return;
+    }
+    if (frame == 0) return;
+    uint32_t v[16][4], hash;
+    uint8_t set[16][4];
+    uint64_t done = frame - 1; /* (the frame just ended: its cars against the recorded) */
+    if (done >= P.first && done < P.first + P.n && killcam_rec_get(done, v, set, &hash)) {
+        P.checked++;
+        if (hash != P.fr[done - P.first].hash && !P.parted) {
+            P.parted = done + 1;
+            fprintf(stderr, "replay: frame %llu differs from the recording (cars %08x, recorded %08x)\n", (unsigned long long)done,
+                    hash, P.fr[done - P.first].hash);
+        }
+    }
+    if (frame >= P.first + P.n && !P.ended) {
+        P.ended = 1;
+        fprintf(stderr, "replay: the recording's end at frame %llu: %s\n", (unsigned long long)frame,
+                P.parted ? "it differed" : "every frame as recorded");
+    }
+}
+/* killcam_input's: a frame's input while a replay plays (the recorded one; Start never pressed) */
+uint32_t replay_input(int kind, int player, uint32_t live)
+{
+    if (!P.on || player < 0 || player > 15 || kind < 0 || kind > 3) return live;
+    int killcam_battle_frame(void);
+    uint64_t f = (uint64_t)killcam_battle_frame();
+    if (f < P.first || f >= P.first + P.n) return live;
+    const PFrame *pf = &P.fr[f - P.first];
+    uint32_t v = (pf->mask >> (4 * player + kind) & 1) ? pf->v[4 * player + kind] : live;
+    if (kind == 0) v |= 0x0008u;
+    return v;
+}
+static void play_check(void)
+{
+    if (P.tried) return;
+    P.tried = 1;
+    const char *p = getenv("TM2PC_REPLAY_PLAY");
+    if (p && play_load(p)) P.on = 1;
+}
+static void play_report(void)
+{
+    if (!P.on || P.ended == 2) return;
+    P.ended = 2;
+    fprintf(stderr, "replay: the battle over: %llu frames checked, %s\n", (unsigned long long)(P.checked > 0 ? P.checked - 1 : 0),
+            P.parted ? "it differed" : "every frame as recorded");
+}

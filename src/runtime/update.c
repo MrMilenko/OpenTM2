@@ -55,7 +55,7 @@ static int protected_path(const char *rel)
 {
     if (mod_guide_path(rel)) return strstr(rel, "..") != NULL || strchr(rel, ':') != NULL;
     static const char *const keep[] = {"OpenTM2.ini", "OpenTM2.log", "OpenTM2-prev.log", "OpenTM2-setup.log", "tm2pc.ini",
-                                       "tm2pc.log", "tm2pc-prev.log", "profiles/", "music/", "mods/", "screenshots/", "update/"};
+                                       "tm2pc.log", "tm2pc-prev.log", "profiles/", "music/", "mods/", "screenshots/", "replays/", "update/"};
     for (size_t i = 0; i < sizeof keep / sizeof keep[0]; i++) {
         size_t n = strlen(keep[i]);
         if (keep[i][n - 1] == '/' ? !SDL_strncasecmp(rel, keep[i], n) : !SDL_strcasecmp(rel, keep[i])) return 1;

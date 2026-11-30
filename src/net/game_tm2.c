@@ -650,6 +650,47 @@ static int cb_serialize(void *ctx, int32_t step, uint8_t *out, int cap)
             (unsigned long long)vp_gv(), (int)rb_now(ses_rollback(ng.ses)));
     return (int)packed;
 }
+/* Replays (vplus/replay.c, docs/REPLAYS.md): the whole machine now, as a joining PC is sent it ('Z': its zero runs packed,
+ * then deflated): *out malloc'd, its length; 0 none. Taken at a frame's start (killcam_frame), as the network's. */
+size_t net_state_whole(uint8_t **out)
+{
+    *out = NULL;
+    size_t cap = killcam_state_size() + devices_size();
+    uint8_t *raw = malloc(cap), *runs = NULL, *z = NULL;
+    size_t n = raw ? killcam_state_save(raw, cap) : 0, r = 0, len = 0;
+    if (n) n += devices_save(raw + n);
+    if (n && (runs = malloc(n + n / 64 + 4096))) r = pack_state(raw, n, runs, n + n / 64 + 4096);
+    mz_ulong zl = r ? mz_compressBound((mz_ulong)r) : 0;
+    if (r && (z = malloc(5 + zl)) && mz_compress2(z + 5, &zl, runs, (mz_ulong)r, 3) == MZ_OK) {
+        z[0] = 'Z';
+        put_u32(z + 1, (uint32_t)r);
+        len = 5 + (size_t)zl;
+        *out = z;
+        z = NULL;
+    }
+    free(raw); free(runs); free(z);
+    return len;
+}
+/* ... and put back (a replay's keyframe): this machine's drawing records kept, as a joining PC keeps them (state_apply) */
+int net_state_whole_load(const uint8_t *in, size_t len)
+{
+    if (len < 5 || in[0] != 'Z') return 0;
+    size_t cap = killcam_state_size() + devices_size(), ks = killcam_state_size();
+    mz_ulong runs = get_u32(in + 1);
+    uint8_t *w = malloc(runs), *raw = malloc(cap);
+    size_t n = 0;
+    if (w && raw && mz_uncompress(w, &runs, in + 5, (mz_ulong)(len - 5)) == MZ_OK) n = unpack_state(w, runs, raw, cap);
+    static const struct { uint32_t at, n; } draw_keep[] = {{0x8018118Cu, 0x300}, {0x80180EE4u, 12}, {0x80193950u, 256}};
+    static uint8_t draw_mine[0x300 + 12 + 256];
+    for (size_t k = 0, o = 0; k < sizeof draw_keep / sizeof draw_keep[0]; o += draw_keep[k].n, k++)
+        for (uint32_t i = 0; i < draw_keep[k].n; i++) draw_mine[o + i] = mem_r8(&M.cpu, GA(draw_keep[k].at) + i);
+    int ok = n > ks && killcam_state_load(raw, ks) && devices_load(raw + ks, n - ks);
+    if (ok)
+        for (size_t k = 0, o = 0; k < sizeof draw_keep / sizeof draw_keep[0]; o += draw_keep[k].n, k++)
+            for (uint32_t i = 0; i < draw_keep[k].n; i++) mem_w8(&M.cpu, GA(draw_keep[k].at) + i, draw_mine[o + i]);
+    free(w); free(raw);
+    return ok;
+}
 static uint64_t last_state_gv;
 uint64_t net_last_state_gv(void) { return last_state_gv; } /* (the camera's log, vplus/fixes.c) */
 static void state_apply(void) /* the host's state kept: in place now (this machine at its battle's step) */
@@ -709,6 +750,7 @@ static void state_apply(void) /* the host's state kept: in place now (this machi
     if (resync) rbs_diff_begin(at_step);
     ng.loaded = n > ks && killcam_state_load(ng.raw, ks) && devices_load(ng.raw + ks, n - ks);
     if (ng.loaded) { uint64_t vp_gv(void); last_state_gv = vp_gv(); }
+    if (ng.loaded) { void replay_state_loaded(void); replay_state_loaded(); } /* (vplus/replay.c: a keyframe here) */
     if (resync && ng.loaded) rbs_diff_end(at_step);
     void rbs_backup_arm(int on);
     rbs_backup_arm(0);

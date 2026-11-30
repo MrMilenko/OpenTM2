@@ -409,6 +409,7 @@ static void audio_write(FILE *f)
 
 /* ---- the file ---- */
 
+void replays_ini_key(const char *key, const char *val); void replays_ini_write(FILE *f); /* vplus/replay.c */
 static const struct {
     const char *name;
     void (*key)(const char *key, const char *val);
@@ -425,6 +426,7 @@ static const struct {
     {"vanilla_plus", vp_ini_key, vp_ini_write},
     {"music", music_ini_key, music_ini_write},
     {"mods", mods_ini_key, mods_ini_write},
+    {"replays", replays_ini_key, replays_ini_write},
 };
 #define SECTION_COUNT ((int)(sizeof sections / sizeof sections[0]))
 

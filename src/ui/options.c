@@ -18867,6 +18867,8 @@ static int battle_results(int result, int mode)
         display_hold = 0;
         Psyz_VideoSetDisplayRGB24Fill(1);
     }
+    void replay_battle_over(const char *result); /* vplus/replay.c: the battle's last frames and its result */
+    replay_battle_over(title);
     fprintf(stderr, "challenge match: %s\n", title);
     for (int i = 0; i < match_cars(); i++) {
         char name[48];
