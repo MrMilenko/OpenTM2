@@ -3592,6 +3592,13 @@ static void watcher_frame(void)
         was = 0;
         watch_end_one(0);
     }
+    /* a machine in to watch has no player of its own, and the game runs no camera for another machine's player
+     * (worldHumanCamera: TM2_HUMAN_LOCAL(h) < 0): view 0's chase camera never moved (players' "Spectate chase camera
+     * doesn't work online", 2026-11-30). Run it here, once a step (not in a re-run), through the wrap (vp_CarCameraUpdate:
+     * the car watched); this machine's camera state only, not hashed */
+    extern int rbs_resimulating;
+    if (netplay_watching() && wv[0].on && !wv[0].free && feats_in_battle() && !rbs_resimulating && !killcam_replaying)
+        guest_call(GA(0x80102BE8u), view_rec(0), 0, 0, 0); /* viewCarCameraUpdate(the record, view 0) */
 }
 void vp_watch_again(void) /* (net/game_tm2.c) a state from the host in place */
 {
@@ -3748,6 +3755,14 @@ static void cam_watch_check(void) /* a watching chase camera far from the car wa
 static void watch_frame(void) /* the delayed starts of watching */
 {
     watcher_frame();
+    /* a view watching: its record's view on the car watched (7) every step, re-runs too. The record's camera bytes are
+     * rolled back with the state (and a host state brings the host's), the watch (wv[]) is this machine's alone: a
+     * rollback to before the watch began, or a resync, put the player's own view (2) back, and the camera chased their
+     * wreck (the chase camera online, 2026-11-30). Only +0x10C (no carSetViewMode: its jump); the chase eases over and
+     * cam_watch_check snaps a far one */
+    for (int v = 0; v < 4; v++)
+        if (wv[v].on && !wv[v].free && !killcam_replaying && mem_r32(&M.cpu, view_rec(v) + 0x10C) != 7)
+            mem_w32(&M.cpu, view_rec(v) + 0x10C, 7);
     cam_watch_check();
     { /* tests: TM2PC_WATCH_TRACE, each second a watching view's eye and its watched car (the chase cam online, frozen) */
         static int trace = -1;
