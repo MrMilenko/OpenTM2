@@ -1445,8 +1445,8 @@ static char opponent_names[OPPONENT_PICKS][24];
 static int opponent_order[OPPONENT_PICKS]; /* the values' cars, in car select's order, then the characters' numbers */
 static int opponent_count = BATTLE_OPPONENT_CARS; /* (opponent_values_init) */
 static char battle_text[8][40];       /* page rows' values */
-static char locked_text[48][32];      /* gray rows' values */
-static const char *locked_values[48][1];
+static char locked_text[ROWS_MAX][32]; /* gray rows' values (a page's: build() starts them again) */
+static const char *locked_values[ROWS_MAX][1];
 static int locked_count;
 static char type_descs[40][160];
 
@@ -1852,7 +1852,7 @@ static void set_match_rule(int a, int v)
 /* A gray row: its value shown, not changeable yet. */
 static Row *add_locked(const char *label, const char *desc, const char *value)
 {
-    if (locked_count >= 48) return NULL;
+    if (locked_count >= ROWS_MAX) locked_count = ROWS_MAX - 1; /* (never NULL: past a page's rows, add() shows none) */
     snprintf(locked_text[locked_count], sizeof locked_text[0], "%s", value);
     locked_values[locked_count][0] = locked_text[locked_count];
     Row *r = add_choice(label, desc, get_zero, set_none, 0, locked_values[locked_count], 1);
@@ -4716,6 +4716,9 @@ static void lobby_cpu_remove(void)
 static void build(PageId page)
 {
     row_count = 0;
+    locked_count = 0; /* (each page's own gray rows: only the battle pages started them again, so a page rebuilt each
+                       * frame, the mods' download progress, used up all 48 and the next missing-mods page's rows were
+                       * NULL: Sage's server, joining players crashed, 2026-11-29) */
     rows_overflow = 0;
     built_page = page;
     battle_tour_versus(net_hosting_versus()); /* (hosting a Versus Tournament: its own setup on the pages, not the Custom
