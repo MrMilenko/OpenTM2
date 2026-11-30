@@ -357,6 +357,9 @@ static void check_kind(Mod *m, const Ini *ini)
         const char *car = ini_get(ini, sec, key);
         m->base = car_number(car);
         if (m->base < 0) problem(m, car ? "[%s] %s = %s: no such car" : "[%s] has no %s (the car it is built on)", sec, key, car);
+        const char *scream = ini_get(ini, sec, "scream"); /* (RoRo's: Outlaw 2's skin screamed as her) */
+        m->scream = !scream ? 0 : !SDL_strcasecmp(scream, "male") ? 1 : !SDL_strcasecmp(scream, "female") ? 2 : -1;
+        if (m->scream < 0) { problem(m, "[%s] scream = %s: male or female", sec, scream); m->scream = 0; }
         need_file(m, "car.dmd");
         need_file(m, "car.tms");
         if (file_size(m, "carselect.dmd") >= 0 || file_size(m, "carselect.tms") >= 0) { /* (optional, as a pair) */
@@ -370,8 +373,9 @@ static void check_kind(Mod *m, const Ini *ini)
         check_bmp(m, "plate.bmp", -128, -64, portraits);      /* (the line-up's and lobby's picture of the car) */
         if (m->kind == MOD_CHARACTER) check_stats(m, ini);   /* (a skin: its car's numbers, always) */
         if (m->kind == MOD_CHARACTER) { /* its sounds (optional: else its base's) */
-            static const struct { const char *name; int seconds; } wavs[] = {{"engine.wav", MOD_ENGINE_SECONDS}, {"special.wav", MOD_SPECIAL_SECONDS}};
-            for (int k = 0; k < 2; k++) {
+            static const struct { const char *name; int seconds; } wavs[] = {{"engine.wav", MOD_ENGINE_SECONDS}, {"special.wav", MOD_SPECIAL_SECONDS},
+                                                                     {"scream.wav", MOD_SCREAM_SECONDS}};
+            for (int k = 0; k < 3; k++) {
                 if (file_size(m, wavs[k].name) < 0) continue;
                 char path[700], why[80];
                 ModWav w;

@@ -42,6 +42,7 @@ Optional:
                      car.dmd / car.tms (the DMD at most 128 KB, the TMS at most 32 pictures)
     engine.wav       its engine (see "Sounds")
     special.wav      its special weapon's sound (see "Sounds")
+    scream.wav       its driver's death scream (see "Sounds")
     ending.txt       the story shown when it wins the tournament (see "The ending")
     ending.bmp       the ending's picture: 640 x 480, or 16:9 (see "The ending")
     ending.mpg       the ending's video: MPEG-1, at most 2 minutes (see "The video")
@@ -164,14 +165,18 @@ ai_special_ahead and ai_special_behind under [character] (see "The special") are
 
 Sounds
 ------
-engine.wav replaces the base car's engine and special.wav the sound of its special weapon. Each is optional: without
-it the car has its base's sound.
+engine.wav replaces the base car's engine, special.wav the sound of its special weapon (in car select too), and
+scream.wav its driver's death scream. Each is optional: without it the car has its base's sound.
 
     WAV, PCM, 8 or 16 bits, mono or stereo (mixed to mono), 8000 to 48000 Hz
     engine.wav      at most 4 seconds: the engine at idle, made to loop (its end runs into its start). The game
                     raises its pitch as the car speeds up, as it does its own engines'.
     special.wav     at most 6 seconds. It loops when the base car's special sound loops (Thumper's flame), else it
                     plays once each time.
+    scream.wav      at most 4 seconds, played once as the car is destroyed.
+
+Without scream.wav, scream = male or scream = female under [character] picks which of the game's two death
+screams the driver has (the base car's when left out).
 
 The game plays them through its own sound chip's voices: its volume, distance, echo and pitch apply as to its own.
 

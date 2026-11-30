@@ -607,6 +607,7 @@ void vp_StartNodePick(CPU *c) /* startNodePickRandom(count): a node id */
 /* The game's sound call (800D3334: soundPlay(code, port, pan, volume)).
  * TM2PC_SOUND_TRACE=1 logs each. */
 void F_800D3334_orig(CPU *c);
+int vp_dying_slot = -1; /* profile/feat_hooks.c: the car carDestroyed is destroying (its object slot), -1 none */
 void vp_SoundPlay(CPU *c)
 {
     static int trace = -1;
@@ -628,6 +629,24 @@ void vp_SoundPlay(CPU *c)
     int ui_menu_music_keeps(int code, int start); /* ui/options.c: the menus' song is the port's */
     if (ui_menu_music_keeps((int)c->r[4], 1)) { c->r[2] = 0; return; }
     uint32_t code = c->r[4];
+    /* a mod car's death scream (carDestroyed: 25 the male one, 26 the female one, by its car's type): its mod's choice,
+     * a character's scream.wav in its place (RoRo's: a skin of Outlaw 2's screamed as her). Sounds only (no match state) */
+    int forced = 0;
+    if ((code == 25 || code == 26) && vp_dying_slot >= 0) {
+        int mod_of_slot(int slot); /* vplus/mod_cars.c */
+        void mod_sound_scream(int mod, int female); int mod_sound_has(int mod, int kind); /* vplus/mod_sounds.c */
+        int mi = mod_of_slot(vp_dying_slot);
+        const Mod *md = mods_get(mi);
+        if (md && md->scream && code != (md->scream == 1 ? 25u : 26u)) { /* (the other's distance and volume too: carDestroyed's
+                                                                         * male one at distance / 3 and 47, the female one / 2 and 99) */
+            int male = md->scream == 1;
+            c->r[4] = code = male ? 25u : 26u;
+            c->r[5] = male ? c->r[5] * 2 / 3 : c->r[5] * 3 / 2;
+            c->r[7] = male ? 47u : 99u;
+        }
+        if (md && mod_sound_has(mi, 3)) mod_sound_scream(mi, code == 26), forced = 1;
+        if (trace && md) fprintf(stderr, "sound: %s's scream: %u%s\n", md->name, code, forced ? " (its scream.wav)" : "");
+    }
     F_800D3334_orig(c);
     extern int rbs_resimulating, killcam_catching_up;
     if (trace) fprintf(stderr, "sound %llu: played %u -> %d%s%s\n", (unsigned long long)vp_gv(), code, (int)c->r[2],
@@ -1148,8 +1167,12 @@ void vp_carsel_sound(int car)
     if (!code) return;
     spu_keyed = 0;
     spu_keyon_record = 1;
+    void mod_sound_force(int mod, int kind); int mod_sound_has(int mod, int kind); int mod_car_mod(int number); /* vplus/mod_sounds.c, mod_cars.c */
+    int own = mod_car_mod(car) >= 0 && mod_sound_has(mod_car_mod(car), 2); /* a character's special.wav (RoRo's: its car's played) */
+    if (own) mod_sound_force(mod_car_mod(car), 2);
     guest_call(GA(0x800D3334u), (uint32_t)code, 0, 0, 99);
     carsel_commit();
+    if (own) mod_sound_force(-1, 0);
     spu_keyon_record = 0;
     for (int v = 0; v < CARSEL_VOICES; v++) /* not the menu's cursor click, sent with it (sample 0x1A70) */
         if (((spu_keyed >> v) & 1) && (rc_io_read(&M.cpu, voice_reg(v) + 6, 2) & 0xFFFF) == 0x1A70u) spu_keyed &= ~(1ull << v);
@@ -5041,6 +5064,8 @@ static int car_score(const MatchCar *m) { return battle_rules()->mode == MODE_DE
 int vp_deathmatch(void) { return vp_dm(); }
 static uint64_t dm_start;
 static int dm_ended;
+int vp_dm_over(void) { return vp_dm() && dm_ended; } /* the goal reached or time up: nothing more counts (KinggzZ's:
+                                                     * kills in the seconds before the results changed the winner) */
 #ifndef DM_TEXT
 #define DM_TEXT 0x80DFF000u
 #endif
@@ -6023,8 +6048,11 @@ static void slot_name(int slot, char *out, size_t n)
     else if (h == 0) snprintf(out, n, "%s", profile_signed_in() ? profile_name() : "PLAYER 1");
     else if (h == 1) snprintf(out, n, "%s", profile_p2_name()[0] ? profile_p2_name() : "PLAYER 2");
     else if (h >= 2) snprintf(out, n, "%s", ui_extra_player_name(h)[0] ? ui_extra_player_name(h) : h == 2 ? "PLAYER 3" : "PLAYER 4");
-    else if (k >= 0) snprintf(out, n, "%s", type_names[(mem_r32(&M.cpu, AI_REC(k) + 0x30) >> 4) & 15]);
-    else snprintf(out, n, "?");
+    else if (k >= 0) {
+        int mod_of_slot(int slot); /* vplus/mod_cars.c */
+        const Mod *md = mods_get(mod_of_slot(slot)); /* a mod car: its own name, as its health bar (RoRo's: the feed said Spectre) */
+        snprintf(out, n, "%s", md ? md->name : type_names[(mem_r32(&M.cpu, AI_REC(k) + 0x30) >> 4) & 15]);
+    } else snprintf(out, n, "?");
     for (char *p = out; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);
 }
 void vp_human_name_upper(int h, char *out, size_t n) /* player h's name as the feed and the markers have it, in capitals */

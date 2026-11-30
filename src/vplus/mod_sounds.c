@@ -21,12 +21,13 @@
 #include "mods/mods.h"
 
 #define BANK_BYTES (512u * 1024u) /* (PSYZ_SPU_RAM_SIZE: the decoder's addresses wrap within it) */
-enum { BANKS = 16, KIND_ENGINE = 1, KIND_SPECIAL = 2 };
+enum { BANKS = 16, KIND_ENGINE = 1, KIND_SPECIAL = 2, KIND_SCREAM = 3 }; /* (a scream's bank: its own, mod + MODS_MAX; the
+                                                                       * engine and the special fill one) */
 static struct {
     int mod, generation;             /* its index in the mods list, at mods_generation */
     unsigned char *ram;              /* the bank (NULL: none read, or nothing in it) */
-    unsigned start[3][2];            /* by kind (1, 2): played once [0] and looped [1], byte offsets; 0 none */
-    int rate[3];
+    unsigned start[4][2];            /* by kind (1-3): played once [0] and looped [1], byte offsets; 0 none */
+    int rate[4];
     unsigned long used;              /* (the oldest bank goes first when all are taken) */
 } banks[BANKS];
 static unsigned long bank_clock;
@@ -45,7 +46,8 @@ static unsigned short voice_reg(int v, unsigned reg)
 /* the mod's sounds encoded into a bank: block 0 silent, then each sound once and looped */
 static int bank_load(int b, int mod)
 {
-    const Mod *m = mods_get(mod);
+    int part = mod >= MODS_MAX; /* (1: the scream's) */
+    const Mod *m = mods_get(mod % MODS_MAX);
     banks[b].mod = mod;
     banks[b].generation = mods_generation();
     banks[b].used = ++bank_clock;
@@ -54,9 +56,9 @@ static int bank_load(int b, int mod)
     if (!banks[b].ram || !m) return 0;
     memset(banks[b].ram, 0, BANK_BYTES);
     unsigned at = 16;
-    static const char *const files[3] = {NULL, "engine.wav", "special.wav"};
-    static const int seconds[3] = {0, MOD_ENGINE_SECONDS, MOD_SPECIAL_SECONDS};
-    for (int k = KIND_ENGINE; k <= KIND_SPECIAL; k++) {
+    static const char *const files[4] = {NULL, "engine.wav", "special.wav", "scream.wav"};
+    static const int seconds[4] = {0, MOD_ENGINE_SECONDS, MOD_SPECIAL_SECONDS, MOD_SCREAM_SECONDS};
+    for (int k = part ? KIND_SCREAM : KIND_ENGINE; k <= (part ? KIND_SCREAM : KIND_SPECIAL); k++) {
         char path[700], why[80];
         ModWav w;
         snprintf(path, sizeof path, "%s%s", m->dir, files[k]);
@@ -106,9 +108,36 @@ static int sample_loops(unsigned start)
     return 0;
 }
 
+/* the key-ons of a sound the port starts for a mod (vplus/fixes.c: a character's scream as its car is destroyed, its
+ * special in car select): mod_sound_force(mod, kind) before soundPlay, (-1, 0) after; libsnd keys its voices on within */
+static int force_mod = -1, force_kind;
+void mod_sound_force(int mod, int kind) { force_mod = mod, force_kind = kind; }
+static int scream_mod = -1, scream_female;
+static uint64_t scream_at;
+void mod_sound_scream(int mod, int female) { scream_mod = mod, scream_female = female, scream_at = M.vblanks; } /* (fixes.c) */
+int mod_sound_has(int mod, int kind) /* the mod's file for that sound is there (a character's) */
+{
+    static const char *const files[4] = {NULL, "engine.wav", "special.wav", "scream.wav"};
+    const Mod *m = mods_get(mod);
+    if (!m || m->kind != MOD_CHARACTER || kind < KIND_ENGINE || kind > KIND_SCREAM) return 0;
+    char path[700];
+    snprintf(path, sizeof path, "%s%s", m->dir, files[kind]);
+    FILE *f = fopen(path, "rb");
+    if (f) fclose(f);
+    return f != NULL;
+}
+
 /* whose sound voice v is keyed on for: the mod (its index in the mods list) and kind, else 0 */
 static int voice_owner(int v, int *mod)
 {
+    if (force_mod >= 0) { *mod = force_mod; return force_kind; }
+    /* a character's scream: keyed on at the game's sound flush later in the frame, so its voice by the scream's sample
+     * (UACORE.VAB's, loaded once at boot: 508C the male one, the pedestrians' too; 5574 the female one) */
+    if (scream_mod >= 0 && M.vblanks - scream_at <= 1 && voice_reg(v, 6) == (scream_female ? 0x5574u : 0x508Cu)) {
+        *mod = scream_mod;
+        scream_mod = -1;
+        return KIND_SCREAM;
+    }
     const char *t = getenv("TM2PC_TEST_MOD_SOUND");
     if (t) {
         int m, k;
@@ -155,9 +184,9 @@ void mod_sound_keyon(int v, const unsigned char **ram, unsigned *start, int *pit
     if (v >= 0 && v < 48) voice_until[v] = 0;
     int mod = -1, k = voice_owner(v, &mod);
     if (!k) return;
-    int b = bank_of(mod);
+    int b = bank_of(k == KIND_SCREAM ? mod + MODS_MAX : mod);
     if (b < 0) return;
-    int loop = k == KIND_ENGINE || sample_loops(voice_reg(v, 6));
+    int loop = k == KIND_ENGINE || (k == KIND_SPECIAL && sample_loops(voice_reg(v, 6)));
     if (!banks[b].start[k][loop]) return;
     *ram = banks[b].ram;
     *start = banks[b].start[k][loop];
@@ -166,7 +195,7 @@ void mod_sound_keyon(int v, const unsigned char **ram, unsigned *start, int *pit
     voice_until[v] = M.vblanks + 2;
     if (getenv("TM2PC_SOUND_TRACE"))
         fprintf(stderr, "mod sound: voice %d plays %s's %s%s\n", v, mods_get(mod)->name,
-                k == KIND_ENGINE ? "engine" : "special", loop ? " (looped)" : "");
+                k == KIND_ENGINE ? "engine" : k == KIND_SPECIAL ? "special" : "scream", loop ? " (looped)" : "");
 }
 
 /* tm2pc --test-mod-sound <character folder> <out.wav> (tests): the folder's sounds encoded into a bank and played by

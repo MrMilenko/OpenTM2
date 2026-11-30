@@ -61,6 +61,13 @@ Keep the paint in palette entries of its own (not shared with the glass or the t
 Without team_paint the car keeps its own colors in team games.
 
 
+The driver's scream
+-------------------
+A skin has its car's death scream unless mod.ini says otherwise, under [skin]:
+
+    scream = male      ; or female
+
+
 A new model
 -----------
 A different body is possible, with limits:

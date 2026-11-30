@@ -166,7 +166,8 @@ character's target panel name: its first 15). Keep the start of a long name mean
 | `carinfo.bmp` | the CAR INFO screen, 640 x 480: a picture the modder draws (ratings and story) | required for a character (the user, 2026-10-27); a skin may keep its car's |
 | `plate.bmp` | the car's picture in the line-up, the lobby and the opponents page, 128 x 64 or larger in that shape | required for a character; a skin may keep its car's |
 | `bio.txt` | the Car Info text: driver, car, story | |
-| `engine.wav`, `special.wav` | engine loop and the special's sound | played from a bank of the port's (PSY-Z patch 22), not the game's sound RAM |
+| `engine.wav`, `special.wav` | engine loop and the special's sound (car select plays `special.wav` too) | played from a bank of the port's (PSY-Z patch 22), not the game's sound RAM |
+| `scream.wav` (optional) | the death scream, at most 4 seconds (2026-11-30, RoRo's) | in place of the game's scream (`vplus/fixes.c` `vp_SoundPlay`, `vplus/mod_sounds.c`) |
 | `ending.mpg`, `ending.bmp`, `ending.txt` | the ending: its video, picture and story | section 6 |
 | `[ai]` in `mod.ini` (optional) | computer-car behavior: its moods, how often it fires | defaults from the base car |
 
@@ -188,6 +189,9 @@ the special's behavior. `[character]` sets:
 - Name, team/radar colors, whether it starts unlocked (default yes). Team colors (built 2026-10-27, skins too): `team_paint =`
   the body texture's palette entries that take the team's color, as the game's cars (`vplus/team_paint.h`); without
   it the car keeps its own colors in team games.
+- Death scream (2026-11-30, RoRo's; skins too): `scream = male` or `scream = female` picks the game's scream for the
+  car (else its base car's: the female one for Grasshopper's, Outlaw 2's and Twister's, the male one for the rest; the
+  male one is the sample the pedestrians use too). A character's `scream.wav` plays in its place.
 
 ### 4.3 The special
 

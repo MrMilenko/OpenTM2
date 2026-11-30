@@ -347,6 +347,13 @@ static uint32_t read_into(const char *dir, const char *name, uint32_t at, uint32
  * server's mods). */
 static int group_number[33]; /* this load: each load group's mod number (0: the disc's car) */
 int mod_cars_group_number(int g) { return g >= 0 && g < 33 && group_number[g] ? group_number[g] : -1; }
+int mod_of_slot(int slot) /* the mod a car (its object slot) drives this match: its index in the mods list, else -1 */
+{
+    static uint32_t groups = 1;
+    if (groups == 1) groups = port_sym("portCarGroups");
+    if (!groups || slot < 0 || slot >= 64) return -1; /* (TM2_CAR_SLOT_CAP) */
+    return mod_car_mod(mod_cars_group_number((int)mem_r32(&M.cpu, groups + 4u * (uint32_t)slot))); /* (portCarGroups.slot_group) */
+}
 /* a mod car number's team paint (its body palette entries, a bit each; MODDING.md 4.2): NULL keeps its own colors */
 const unsigned char *mod_car_team_paint(int number)
 {
