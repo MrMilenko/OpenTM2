@@ -845,8 +845,16 @@ static void wh_file(const char *iso_name, const char *name, int want_clut_y)
         for (int x = 0; x < 128; x++) {
             if (px[84 * 128 + x] != gray) continue;
             for (int r = 0; r < 4 && n < WH_PATCH_MAX; r++) {
+                /* the camo above, but never a see-through pixel (its color 0x0000: the PS1 draws nothing there): column
+                 * 33 of rows 78..81 is one, and copied it made a hole in the trim, the ground showing through (Gibbers's,
+                 * 2026-11-29); the nearest solid one beside it in that row instead */
+                int src = (78 + r) * 128 + x;
+                for (int d = 1; d < 128 && !(clut[px[src] * 2] | clut[px[src] * 2 + 1]); d++) {
+                    if (x - d >= 0 && (clut[px[(78 + r) * 128 + x - d] * 2] | clut[px[(78 + r) * 128 + x - d] * 2 + 1])) { src -= d; break; }
+                    if (x + d < 128 && (clut[px[(78 + r) * 128 + x + d] * 2] | clut[px[(78 + r) * 128 + x + d] * 2 + 1])) { src += d; break; }
+                }
                 wh.f[k].off[n] = img + 12 + (uint32_t)((84 + r) * 128 + x);
-                wh.f[k].val[n++] = px[(78 + r) * 128 + x];
+                wh.f[k].val[n++] = px[src];
             }
         }
         wh.f[k].lba = lba, wh.f[k].n = (uint32_t)n;
