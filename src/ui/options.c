@@ -1576,6 +1576,9 @@ static void set_survival_arena(int a, int v)
 enum { SURVIVAL_CARS = 12 }; /* Survival's computer cars at most: 12 (the user's), so 16 cars with 4 players; 9 where the build has
                                * only the game's 9 records (opponents_playable) */
 static int survival_boss_pick = 1, survival_boss_on; /* the choice (1 Dark Tooth); the run has him */
+/* replays (vplus/replay.c): the battle's kind as the port ran it, recorded and put back */
+int ui_replay_survival(void) { return survival_on + 2 * survival_boss_on; }
+void ui_replay_survival_set(int v) { survival_on = v & 1; survival_boss_on = (v >> 1) & 1; }
 static const int boss_room[13] = {0, 3, 10, 0, 6, 3, 6, 9, 3, 0, 0, 0, 0}; /* (by level; the secret arenas: banks) */
 static const char *const boss_values[2] = {"MINION", "DARK TOOTH"};
 static int get_survival_boss(int a) { (void)a; return survival_boss_pick; }
@@ -18328,7 +18331,8 @@ backdrop_done:;
             int size = S(&v, 28), w = text_width(results_lines[i], size);
             text_draw(c, results_lines[i], X(&v, 320) - w / 2, text_top_for_center(Y(&v, 190 + i * 50), size), size, WHITE);
         }
-    const char *items[2] = {replay_playing() ? "RESTART" : survival_on ? "RETRY" : "REMATCH",
+    int replay_more_battles(void); /* vplus/replay.c */
+    const char *items[2] = {replay_playing() ? (replay_more_battles() ? "NEXT" : "RESTART") : survival_on ? "RETRY" : "REMATCH",
                             replay_playing() || survival_on ? "QUIT" : "EXIT"}; /* (a replay: from its start again, or out) */
     if (results_items[0]) items[0] = results_items[0], items[1] = results_items[1];
     for (int i = 0; i < 2 && items[i] && !results_no_choices; i++) { /* side by side */
@@ -19120,9 +19124,11 @@ static int battle_results(int result, int mode)
     display_to_game(&canvas);
     image_free(&canvas);
     if (replay_playing()) { /* a replay: RESTART plays it again from its start; QUIT, Options > Replays (the runner quits) */
-        void replay_restart_request(void);
-        if (!chosen) replay_restart_request();
-        fprintf(stderr, "replay: %s\n", chosen ? "quit" : "restart");
+        void replay_restart_request(void), replay_next_request(void);
+        int replay_more_battles(void);
+        int more = replay_more_battles();
+        if (!chosen) { if (more) replay_next_request(); else replay_restart_request(); } /* (NEXT: its next battle) */
+        fprintf(stderr, "replay: %s\n", chosen ? "quit" : more ? "next battle" : "restart");
         return 1;
     }
     fprintf(stderr, "challenge match: %s\n", chosen ? "back to its page" : "rematch");

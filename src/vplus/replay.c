@@ -243,7 +243,9 @@ void replay_battle_frame(uint64_t frame)
     R.idle = 0;
     play_check();
     if (replay_playing()) { play_frame(frame); return; } /* (a replay playing is not recorded) */
-    if (!rec_on && !R.f) return;
+    static int test_rec = -1; /* tests: TM2PC_REPLAY_RECORD=1, recorded whatever the setting */
+    if (test_rec < 0) test_rec = getenv("TM2PC_REPLAY_RECORD") != NULL;
+    if (!rec_on && !test_rec && !R.f) return;
     if (rbs_resimulating) return;
     key_finish(0); /* (a keyframe packed meanwhile: written) */
     if (frame == 0 || !R.have_key) {
@@ -253,8 +255,9 @@ void replay_battle_frame(uint64_t frame)
             flush_block();
             char b[256];
             int ui_play_players(void);
-            snprintf(b, sizeof b, "battle = %d\narena = %d\nplayers here = %d\n", R.battles, mem_r8(&M.cpu, GA(0x8016475Cu) + 24),
-                     ui_play_players());
+            int ui_replay_survival(void); /* ui/options.c */
+            snprintf(b, sizeof b, "battle = %d\narena = %d\nplayers here = %d\nsurvival = %d\n", R.battles,
+                     mem_r8(&M.cpu, GA(0x8016475Cu) + 24), ui_play_players(), ui_replay_survival());
             chunk_text('B', b);
             chunk('M', battle_match(), sizeof(MatchSetup)); /* (the match's rules and game type, as the port ran it: online, the host's) */
             chunk('T', battle_match_type(), sizeof(GameType));
@@ -306,25 +309,39 @@ void replay_out_of_battle(void)
 static int key_busy(void) { return KT.t != NULL; }
 void replay_shutdown(void) { if (R.have_key) replay_out_of_battle(); close_file(); }
 
-/* ---- playback (for now tests: TM2PC_REPLAY_PLAY=<file>, the next battle replaced by the file's first: its keyframe put
- * in place at the battle's start, then its frames' inputs; each frame's cars checked against the recorded hash) ---- */
+/* ---- playback: a file's battles one after another (Options > Replays' Watch; tests: TM2PC_REPLAY_PLAY=<file>) ----
+ * Its first battle set up and loaded as recorded (replay_launch), its keyframe put in place at the battle's first frame,
+ * then each frame's inputs from the file; each frame's cars checked against the recorded hash. The next battle: a Survival
+ * round or a tournament's level the game starts itself (its first frame takes the next battle's keyframe), a Challenge
+ * Match's (a playlist's next match, a Versus Tournament's stage) launched again from its results (replay_next_request).
+ * The recording's end (or a battle past its last): the battle quits, as the pause menu's Quit, and Options > Replays. */
 typedef struct { uint32_t hash; uint64_t mask; uint32_t v[64]; } PFrame;
-static struct {
-    int tried, on, ended;
+typedef struct {
     uint8_t *key; size_t key_n; uint64_t key_frame;
     PFrame *fr; uint64_t first, n;
-    uint64_t parted;      /* the first frame whose cars differed (+1), 0 none */
+    MatchSetup match;     /* the battle's rules and game type (as the port ran it) */
+    GameType type;
+    int have_match, have_type, players, survival; /* players: on the recording PC; survival: a Survival run's flags */
+} PBattle;
+enum { PB_MAX = 96 };
+static struct {
+    int tried, on;
+    PBattle b[PB_MAX];
+    int nb, cur;          /* the battles; the one playing (-1 none yet) */
+    int started, ended;   /* this battle: its keyframe in place; 1 its recording over, 2 reported */
+    uint64_t parted;      /* this battle: the first frame whose cars differed (+1), 0 none */
     uint64_t checked;
+    int quit;             /* the battle asked to quit (the recording over) */
+    int first_battle;     /* the battle replay_launch set up: the first to play */
     int online;           /* recorded online: the online rules while it plays (vp_online_rules) */
     char path[900];       /* its file (RESTART: again) */
     char mod_uid[MODS_MAX][40], mod_name[MODS_MAX][64]; /* the mods it was recorded with, in order */
     unsigned long long mod_fp[MODS_MAX];
     int mods;
-    MatchSetup match;     /* the battle's rules and game type (as the port ran it) */
-    GameType type;
-    int have_match, have_type, players; /* players: on the recording PC */
-    int vp[VP_COUNT], vp_had[VP_COUNT], vp_saved[VP_COUNT]; /* the Vanilla Plus values it ran with (had: in the file) */
+    int vp[VP_COUNT], vp_had[VP_COUNT], vp_saved[VP_COUNT], vp_on_now; /* the Vanilla Plus values it ran with (had: in the file) */
 } P;
+static int launch_at; /* the battle replay_launch sets up (0, or the next after a Challenge Match's results) */
+#define CB (&P.b[P.cur < 0 ? 0 : P.cur])
 int replay_online(void) { return P.on && P.online; }
 static void play_header(const char *t, size_t n)
 {
@@ -351,11 +368,18 @@ static void play_header(const char *t, size_t n)
 }
 static void play_rules(int on) /* the file's Vanilla Plus values in place while it plays, the player's back after */
 {
+    if (on == P.vp_on_now) return;
+    P.vp_on_now = on;
     for (int j = 0; j < VP_COUNT; j++) {
         if (!P.vp_had[j]) continue;
         if (on) { P.vp_saved[j] = vp_value((VpChangeId)j); vp_set((VpChangeId)j, P.vp[j]); }
         else vp_set((VpChangeId)j, P.vp_saved[j]);
     }
+}
+static void play_free(void)
+{
+    for (int i = 0; i < P.nb; i++) { free(P.b[i].key); free(P.b[i].fr); }
+    memset(&P, 0, sizeof P);
 }
 int netplay_in_match(void);
 static int play_load(const char *path)
@@ -369,7 +393,8 @@ static int play_load(const char *path)
     if (!d || fread(d, 1, (size_t)len, f) != (size_t)len || memcmp(d, "OTM2RPL1", 8)) { fclose(f); free(d); return 0; }
     fclose(f);
     size_t i = 8;
-    int battle = -1, frames_seen = 0;
+    int frames_seen = 0;
+    PBattle *bt = NULL;
     while (i + 5 <= (size_t)len) {
         char tag = (char)d[i];
         uint32_t n;
@@ -379,63 +404,93 @@ static int play_load(const char *path)
         i += 5 + n;
         if (tag == 'H') { play_header((const char *)b, n); continue; }
         if (tag == 'B') {
-            if (++battle > 0) break;
+            if (P.nb >= PB_MAX) break;
+            bt = &P.b[P.nb++];
+            frames_seen = 0;
             char t[256];
             size_t k = n < sizeof t - 1 ? n : sizeof t - 1;
             memcpy(t, b, k);
             t[k] = 0;
-            const char *ph = strstr(t, "players here = ");
-            P.players = ph ? atoi(ph + 15) : 1;
+            const char *ph = strstr(t, "players here = "), *sv = strstr(t, "survival = ");
+            bt->players = ph ? atoi(ph + 15) : 1;
+            bt->survival = sv ? atoi(sv + 11) : 0;
             continue;
         }
-        if (battle == 0 && tag == 'M' && n == sizeof(MatchSetup)) { memcpy(&P.match, b, n); P.have_match = 1; continue; }
-        if (battle == 0 && tag == 'T' && n == sizeof(GameType)) { memcpy(&P.type, b, n); P.have_type = 1; continue; }
-        if (battle != 0) continue;
+        if (!bt) continue;
+        if (tag == 'M' && n == sizeof(MatchSetup)) { memcpy(&bt->match, b, n); bt->have_match = 1; continue; }
+        if (tag == 'T' && n == sizeof(GameType)) { memcpy(&bt->type, b, n); bt->have_type = 1; continue; }
         if (tag == 'K' && !frames_seen && n > 4) { /* (the battle's start: the last keyframe before its frames) */
-            free(P.key);
-            P.key = malloc(n - 4);
-            memcpy(P.key, b + 4, n - 4);
-            P.key_n = n - 4;
+            free(bt->key);
+            bt->key = malloc(n - 4);
+            if (bt->key) memcpy(bt->key, b + 4, n - 4);
+            bt->key_n = bt->key ? n - 4 : 0;
             uint32_t fr;
             memcpy(&fr, b, 4);
-            P.key_frame = fr;
+            bt->key_frame = fr;
         } else if (tag == 'F' && n > 12) {
             uint32_t first, count, raw;
             memcpy(&first, b, 4); memcpy(&count, b + 4, 4); memcpy(&raw, b + 8, 4);
             uint8_t *u = malloc(raw);
             mz_ulong ul = raw;
             if (!u || mz_uncompress(u, &ul, b + 12, n - 12) != MZ_OK) { free(u); continue; }
-            if (!frames_seen) P.first = first;
+            if (!frames_seen) bt->first = first;
             frames_seen = 1;
-            uint64_t need = first + count - P.first;
-            if (need > P.n) { P.fr = realloc(P.fr, need * sizeof *P.fr); memset(P.fr + P.n, 0, (need - P.n) * sizeof *P.fr); P.n = need; }
+            if (first < bt->first) { free(u); continue; }
+            uint64_t need = first + count - bt->first;
+            if (need > bt->n) {
+                PFrame *q = realloc(bt->fr, need * sizeof *bt->fr);
+                if (!q) { free(u); continue; }
+                bt->fr = q;
+                memset(bt->fr + bt->n, 0, (need - bt->n) * sizeof *bt->fr);
+                bt->n = need;
+            }
             const uint8_t *r = u;
             for (uint32_t k = 0; k < count && r + 12 <= u + ul; k++) {
-                PFrame *pf = &P.fr[first + k - P.first];
+                PFrame *pf = &bt->fr[first + k - bt->first];
                 memcpy(&pf->hash, r, 4); memcpy(&pf->mask, r + 4, 8); r += 12;
                 for (int j = 0; j < 64; j++) if (pf->mask >> j & 1) { memcpy(&pf->v[j], r, 4); r += 4; }
             }
             free(u);
-        } else if (tag == 'E') break;
+        }
     }
     free(d);
-    fprintf(stderr, "replay: %s: keyframe at frame %llu (%u KB), frames %llu..%llu\n", path, (unsigned long long)P.key_frame,
-            (unsigned)(P.key_n / 1024), (unsigned long long)P.first, (unsigned long long)(P.first + P.n));
-    return P.key != NULL && P.n > 0;
+    while (P.nb && (!P.b[P.nb - 1].key || !P.b[P.nb - 1].n)) { P.nb--; free(P.b[P.nb].key); free(P.b[P.nb].fr); memset(&P.b[P.nb], 0, sizeof P.b[0]); }
+    P.cur = -1;
+    fprintf(stderr, "replay: %s: %d battle%s\n", path, P.nb, P.nb == 1 ? "" : "s");
+    return P.nb > 0;
 }
 int replay_playing(void) { return P.on; }
+static void play_report(void);
+static void play_quit(const char *why) /* the battle quits (as the pause menu's Quit): the replay's end */
+{
+    if (P.quit) return;
+    P.quit = 1;
+    fprintf(stderr, "replay: %s: the battle quits\n", why);
+    guest_call(GA(0x800D181Cu), 2, 0, 0, 0);
+}
 /* replay_battle_frame's: a live frame's start while a replay plays */
 static void play_frame(uint64_t frame)
 {
     int net_state_whole_load(const uint8_t *in, size_t len);
-    if (frame == 0 && !P.checked) {
-        if (!net_state_whole_load(P.key, P.key_n)) { fprintf(stderr, "replay: the keyframe did not load\n"); P.on = 0; return; }
+    if (frame == 0) { /* a battle's start: the recording's first, or its next */
+        if (P.started && !P.checked) return; /* (its keyframe just put in place: frame 0 again) */
+        int next = !P.started ? P.first_battle : P.cur + 1;
+        if (P.cur >= 0 && P.started) play_report();
+        if (next >= P.nb) { play_quit("no more battles recorded"); return; }
+        P.cur = next;
+        P.started = 1;
+        P.ended = 0;
+        P.parted = P.checked = 0;
+        P.quit = 0;
+        if (CB->have_match) battle_match_override(&CB->match);
+        if (CB->have_type) battle_type_override(&CB->type);
+        if (!net_state_whole_load(CB->key, CB->key_n)) { fprintf(stderr, "replay: the keyframe did not load\n"); play_quit("no keyframe"); return; }
         play_rules(1);
-        fprintf(stderr, "replay: playing from frame %llu%s\n", (unsigned long long)P.key_frame, P.online ? " (an online match's)" : "");
-        P.checked = 1;
+        fprintf(stderr, "replay: battle %d of %d, from frame %llu%s\n", P.cur + 1, P.nb, (unsigned long long)CB->key_frame,
+                P.online ? " (an online match's)" : "");
         return;
     }
-    if (frame == 0) return;
+    if (!P.started) return;
     { /* the speed: R2 faster (1x, 2x, 4x), L2 slower (to half): the viewer's own pad */
         extern int rt_speed; /* main.c */
         static uint16_t prev = 0xFFFF;
@@ -455,28 +510,30 @@ static void play_frame(uint64_t frame)
     uint32_t v[16][4], hash;
     uint8_t set[16][4];
     uint64_t done = frame - 1; /* (the frame just ended: its cars against the recorded) */
-    if (done >= P.first && done < P.first + P.n && killcam_rec_get(done, v, set, &hash)) {
+    if (done >= CB->first && done < CB->first + CB->n && killcam_rec_get(done, v, set, &hash)) {
         P.checked++;
-        if (hash != P.fr[done - P.first].hash && !P.parted) {
+        if (hash != CB->fr[done - CB->first].hash && !P.parted) {
             P.parted = done + 1;
             fprintf(stderr, "replay: frame %llu differs from the recording (cars %08x, recorded %08x)\n", (unsigned long long)done,
-                    hash, P.fr[done - P.first].hash);
+                    hash, CB->fr[done - CB->first].hash);
         }
     }
-    if (frame >= P.first + P.n && !P.ended) {
+    if (frame >= CB->first + CB->n && !P.ended) {
         P.ended = 1;
         fprintf(stderr, "replay: the recording's end at frame %llu: %s\n", (unsigned long long)frame,
                 P.parted ? "it differed" : "every frame as recorded");
     }
+    /* (the recording stopped before the battle ended: a player left, the game was closed. A second on, the battle quits) */
+    if (P.ended && frame >= CB->first + CB->n + 60 && P.cur == P.nb - 1) play_quit("the recording is over");
 }
-/* killcam_input's: a frame's input while a replay plays (the recorded one; Start never pressed) */
+/* killcam_input's: a frame's input while a replay plays (the recorded one; Start the viewer's own) */
 uint32_t replay_input(int kind, int player, uint32_t live)
 {
-    if (!P.on || player < 0 || player > 15 || kind < 0 || kind > 3) return live;
+    if (!P.on || !P.started || player < 0 || player > 15 || kind < 0 || kind > 3) return live;
     int killcam_battle_frame(void);
     uint64_t f = (uint64_t)killcam_battle_frame();
-    if (f < P.first || f >= P.first + P.n) return live;
-    const PFrame *pf = &P.fr[f - P.first];
+    if (f < CB->first || f >= CB->first + CB->n) return live;
+    const PFrame *pf = &CB->fr[f - CB->first];
     uint32_t v = (pf->mask >> (4 * player + kind) & 1) ? pf->v[4 * player + kind] : live;
     if (kind == 0) v = (v | 0x0008u) & (live | ~0x0008u); /* (Start: the viewer's own, never the recording's: the pause menu,
                                                             * photo mode) */
@@ -489,26 +546,30 @@ static void play_check(void)
     const char *replay_pending_path(void);
     const char *p = replay_pending_path();
     if (p && play_load(p)) { P.on = 1; snprintf(P.path, sizeof P.path, "%s", p); }
+    else P.on = 0;
 }
 static void play_report(void)
 {
     if (!P.on || P.ended == 2 || P.checked < 2) return; /* (a menu frame before it played: not its end) */
     P.ended = 2;
     { extern int rt_speed; rt_speed = 100; } /* (the results at their own pace) */
-    play_rules(0);
-    fprintf(stderr, "replay: the battle over: %llu frames checked, %s\n", (unsigned long long)(P.checked > 0 ? P.checked - 1 : 0),
+    fprintf(stderr, "replay: battle %d over: %llu frames checked, %s\n", P.cur + 1, (unsigned long long)(P.checked > 0 ? P.checked - 1 : 0),
             P.parted ? "it differed" : "every frame as recorded");
 }
+int replay_more_battles(void) { return P.on && P.cur >= 0 && P.cur + 1 < P.nb; } /* (ui/options.c: the results go on) */
 
-/* Playback's start (ui/options.c's title screen, tests: TM2PC_REPLAY_PLAY): the file's first battle set up as it was
- * loaded (its rules and game type over the player's, as an online joiner's; the session's settings and every car's number
- * from its keyframe's RAM), then the game's own load from there (screenWorldGlobe: a Challenge Match's goes straight to
- * the session, which loads the arena and the cars). At the battle's first frame its keyframe takes the machine. Returns
- * the screen to go to, 0 when there is nothing to play; *players: the views the recording PC had */
+/* Playback's start (ui/options.c's title screen): a battle of the file (launch_at: its first, or the next after a
+ * Challenge Match's results) set up as it was loaded (its rules and game type over the player's, as an online joiner's;
+ * the session's settings and every car's number from its keyframe's RAM), then the game's own load from there
+ * (screenWorldGlobe: a Challenge Match's goes straight to the session, which loads the arena and the cars). At the
+ * battle's first frame its keyframe takes the machine. Returns the screen to go to, 0 when there is nothing to play;
+ * *players: the views the recording PC had */
 uint32_t replay_launch(int *players)
 {
     play_check();
-    if (!P.on || !P.have_match || !P.have_type) return 0;
+    if (!P.on || launch_at >= P.nb) return 0;
+    PBattle *bt = &P.b[launch_at];
+    if (!bt->have_match || !bt->have_type) { P.on = 0; return 0; }
     for (int i = 0; i < P.mods; i++)
         if (mods_find(P.mod_uid[i], P.mod_fp[i]) < 0) {
             fprintf(stderr, "replay: it needs the mod %s (that version), not here\n", P.mod_name[i][0] ? P.mod_name[i] : P.mod_uid[i]);
@@ -527,14 +588,20 @@ uint32_t replay_launch(int *players)
     for (unsigned i = 0; i < sizeof part / sizeof part[0]; i++) {
         uint32_t a = part[i].sym ? port_sym(part[i].sym) : part[i].addr;
         if (!a) continue;
-        if (!net_state_whole_peek(P.key, P.key_n, a, buf, part[i].n)) { fprintf(stderr, "replay: its setup could not be read\n"); P.on = 0; return 0; }
+        if (!net_state_whole_peek(bt->key, bt->key_n, a, buf, part[i].n)) { fprintf(stderr, "replay: its setup could not be read\n"); P.on = 0; return 0; }
         for (uint32_t k = 0; k < part[i].n; k++) mem_w8(&M.cpu, a + k, buf[k]);
     }
-    battle_match_override(&P.match);
-    battle_type_override(&P.type);
-    *players = P.players < 1 ? 1 : P.players > 4 ? 4 : P.players;
-    fprintf(stderr, "replay: the battle set up (arena %d, %d player%s here, %s)\n", mem_r8(&M.cpu, GA(0x8016475Cu) + 24), *players,
-            *players == 1 ? "" : "s", P.type.name);
+    battle_match_override(&bt->match);
+    battle_type_override(&bt->type);
+    void ui_replay_survival_set(int v); /* ui/options.c */
+    ui_replay_survival_set(bt->survival);
+    P.first_battle = launch_at; /* (its first frame: this battle) */
+    P.cur = -1;
+    P.started = 0;
+    launch_at = 0;
+    *players = bt->players < 1 ? 1 : bt->players > 4 ? 4 : bt->players;
+    fprintf(stderr, "replay: battle %d set up (arena %d, %d player%s here, %s)\n", P.first_battle + 1, mem_r8(&M.cpu, GA(0x8016475Cu) + 24), *players,
+            *players == 1 ? "" : "s", bt->type.name);
     return GA(0x801334E8u); /* (screenWorldGlobe) */
 }
 /* its end: the player's own rules again */
@@ -542,18 +609,24 @@ void replay_stop(void)
 {
     if (!P.on) return;
     play_report();
+    play_rules(0);
     battle_match_override(NULL);
     battle_type_override(NULL);
+    void ui_replay_survival_set(int v);
+    ui_replay_survival_set(0);
     mods_online_set(NULL, NULL, 0); /* (the player's own mods again) */
     P.on = 0;
     int replay_pending(void);
-    if (replay_pending()) { /* (RESTART: the file read again at the title) */
-        free(P.key);
-        free(P.fr);
-        memset(&P, 0, sizeof P);
-    }
+    if (replay_pending()) play_free(); /* (RESTART or the next battle: the file read again at the title) */
 }
-
+/* a Challenge Match's results with battles still to come (ui/options.c): the next one, launched from the title */
+void replay_next_request(void)
+{
+    void replay_restart_request(void);
+    int next = P.cur + 1;
+    replay_restart_request();
+    launch_at = next;
+}
 
 /* ---- Options > Replays (ui/options.c): the files, newest first; rename, delete, watch ---- */
 #include "vplus/replay.h"
