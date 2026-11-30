@@ -36,7 +36,9 @@ extern int rbs_resimulating;
 enum { BLOCK = 150, IDLE_CLOSE = 120 * 60 }; /* (frames: about 5 s a block; 2 minutes out of battle) */
 int netplay_unconfirmed_steps(void); /* net/game_tm2.c: online, the frames run but not final yet */
 static uint64_t final_to; /* the battle's frames before this one are final (online: their inputs all known) */
-static int rec_on = 1, keep_n = 20;
+static int rec_on = 0, keep_n = 20; /* (off until Options > Replays ships: v1.1.5; tests turn it on in [replays]) */
+/* Replays kept: 10 to 100, in tens (the user's 2026-11-30); 20 by default */
+void replays_set_keep(int n) { n = (n + 5) / 10 * 10; keep_n = n < 10 ? 10 : n > 100 ? 100 : n; }
 static struct {
     FILE *f;
     char path[700];
@@ -58,7 +60,7 @@ int replay_recording(void) { return R.f != NULL; }
 void replays_ini_key(const char *key, const char *val)
 {
     if (!SDL_strcasecmp(key, "record")) rec_on = SDL_strcasecmp(val, "off") != 0;
-    else if (!SDL_strcasecmp(key, "keep")) { keep_n = atoi(val); if (keep_n < 1) keep_n = 1; if (keep_n > 500) keep_n = 500; }
+    else if (!SDL_strcasecmp(key, "keep")) replays_set_keep(atoi(val));
 }
 void replays_ini_write(FILE *f)
 {
@@ -70,7 +72,7 @@ void replays_ini_write(FILE *f)
 int replays_record(void) { return rec_on; }
 void replays_set_record(int on) { rec_on = on != 0; }
 int replays_keep(void) { return keep_n; }
-void replays_set_keep(int n) { keep_n = n < 1 ? 1 : n > 500 ? 500 : n; }
+
 
 void replay_shutdown(void);
 static void chunk(char tag, const void *p, size_t n)
