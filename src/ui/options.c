@@ -367,7 +367,7 @@ typedef enum { PAGE_MAIN, PAGE_GAMEPLAY, PAGE_VIDEO, PAGE_AUDIO, PAGE_CONTROLS, 
                PAGE_BATTLE_MODE, PAGE_BATTLE_DRIVERS, PAGE_BATTLE_TEAMS, PAGE_BATTLE_WEAPONS, PAGE_BATTLE_ENERGY,
                PAGE_BATTLE_PICKUPS, PAGE_BATTLE_HAZARDS, PAGE_NETWORK, PAGE_PASSWORD, PAGE_SURVIVAL, PAGE_HUD, PAGE_LOBBY, PAGE_BATTLE_JUGG, PAGE_BATTLE_GUN, PAGE_BATTLE_HUNTED, PAGE_BATTLE_KOTH, PAGE_MATCH_TEAMS, PAGE_STATS, PAGE_CUSTOM_TOUR, PAGE_TOUR_DRIVERS,
                PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_FILTERS, PAGE_NET_HOST, PAGE_NET_TOUR, PAGE_NET_VERSUS, PAGE_NET_SERVER,
-               PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_COUNT } PageId;
+               PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_MOD_LIST, PAGE_COUNT } PageId;
 #define NET_PAGE(p) ((p) == PAGE_NETWORK || ((p) >= PAGE_NET_MODE && (p) <= PAGE_NET_PLAYER))
 #define BATTLE_PAGE(p) ((p) >= PAGE_BATTLE_TYPES && (p) <= PAGE_BATTLE_HAZARDS)
 static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDEO", "AUDIO", "CONTROLS", "VANILLA PLUS",
@@ -377,7 +377,7 @@ static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDE
                                                     "DRIVERS", "TEAMS", "WEAPONS AND PICKUPS", "ENERGY ATTACKS", "PICKUPS",
                                                     "ARENA HAZARDS", "NETWORK PLAY", "PASSWORD", "SURVIVAL", "CUSTOMIZE HUD", "LOBBY", "JUGGERNAUT", "GUN GAME", "HUNTED", "KING OF THE HILL", "TEAMS", "STATS", "CUSTOM TOURNAMENT", "CPU DRIVERS",
                                                     "ONLINE", "SERVERS", "FILTERS", "HOST SERVER", "CO-OP TOURNAMENT", "VERSUS TOURNAMENT",
-                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS"};
+                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS"};
 /* Where O goes back to from each page (the main page closes the pages). */
 static const PageId page_parent[PAGE_COUNT] = {
     PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_AUDIO, PAGE_CONTROLS, PAGE_MAIN, PAGE_PROFILES,
@@ -388,7 +388,7 @@ static const PageId page_parent[PAGE_COUNT] = {
     PAGE_BATTLE, PAGE_MAIN, PAGE_TOURNAMENT, PAGE_CUSTOM_TOUR,
     PAGE_NETWORK, PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_MODE, PAGE_NET_HOST, PAGE_NET_HOST, PAGE_NET_MODE, PAGE_NET_HOST,
     PAGE_NET_SERVER, PAGE_LOBBY, PAGE_NET_SERVER, PAGE_NET_MODE, PAGE_MAIN, PAGE_MAIN, PAGE_NET_SERVER, PAGE_MAIN, PAGE_LOBBY,
-    PAGE_MOVIE_LIST, PAGE_MAIN,
+    PAGE_MOVIE_LIST, PAGE_MAIN, PAGE_MODS,
 };
 enum { PAGE_NONE = -1, PAGE_MOVIES = -2, PAGE_ACTION = -3 }; /* ROW_PAGE targets that are not pages here (PAGE_ACTION: the row's act) */
 
@@ -4764,6 +4764,7 @@ static void opponent_values_init(void)
  * removed (the slots after it move up) */
 static int lobby_cpu = -1;
 static int lobby_player = -1; /* the player whose page is open (PAGE_LOBBY_PLAYER) */
+static int mod_list_kind = MOD_SKIN; /* the kind PAGE_MOD_LIST lists (Options > Mods) */
 static int get_lobby_cpu_driver(int a) { (void)a; return get_opponent(lobby_cpu); }
 static void set_lobby_cpu_driver(int a, int v) { (void)a; set_opponent(lobby_cpu, v); }
 static int get_lobby_cpu_team(int a) { (void)a; return get_ai_team(lobby_cpu); }
@@ -4878,48 +4879,59 @@ static void build(PageId page)
         rows[row_count - 1].act = ACT_NET_LEAVE;
         break;
     }
-    case PAGE_MODS: { /* every mod in mods/, by kind: on or off (kept in tm2pc.ini), or why it cannot be used */
-        static const char *const kind_titles[MOD_KINDS] = {"Cars", "Skins", "Arenas", "Tournaments"};
-        static const int kind_order[MOD_KINDS] = {MOD_SKIN, MOD_CHARACTER, MOD_ARENA, MOD_TOURNAMENT};
+    case PAGE_MODS: { /* the kinds of mods, a page each (the user's 2026-11-29: a page of ~120 rows held them all) */
+        static char counts[3][8];
+        static const int kinds[3] = {MOD_SKIN, MOD_CHARACTER, MOD_ARENA};
+        static const char *const names[3] = {"Skins", "Vehicles", "Arenas"};
+        static const char *const descs3[3] = {"New looks for the game's cars: turn each on or off.",
+                                              "Cars of their own, after the game's in car select: turn each on or off.",
+                                              "New arenas, in every arena list: turn each on or off."};
+        add_choice("Mod Cars in Random", "On: Random computer drivers can be mod cars, in Challenge Match, Custom "
+                   "Tournament, and Survival.", get_cpu_characters, set_cpu_characters, 0, onoff_values, 2);
+        for (int k = 0; k < 3; k++) {
+            int n = 0;
+            for (int i = 0; i < mods_count(); i++) n += mods_get(i)->kind == kinds[k];
+            snprintf(counts[k], sizeof counts[k], "%d", n);
+            add_page(names[k], PAGE_MOD_LIST, descs3[k]);
+            rows[row_count - 1].arg = kinds[k];
+            rows[row_count - 1].text = counts[k];
+        }
+        break;
+    }
+    case PAGE_MOD_LIST: { /* one kind's mods (mod_list_kind): on or off (kept in tm2pc.ini), or why it cannot be used */
         static const char *const unavailable[1] = {"UNAVAILABLE"}, *const server_copy[1] = {"SERVER'S"};
         static char descs[MODS_MAX][240];
-        add_choice("Mod Cars in Random", "On: Random computer drivers can be mod cars, in Challenge Match, Custom "
-                   "Tournament and Survival.",
-                   get_cpu_characters, set_cpu_characters, 0, onoff_values, 2)->small = 1;
-        for (int k = 0; k < MOD_KINDS; k++) {
-            int kind = kind_order[k], any = 0;
-            add(ROW_HEADER, kind_titles[kind], NULL);
-            for (int i = 0; i < mods_count() && i < MODS_MAX; i++) {
-                const Mod *m = mods_get(i);
-                if (m->kind != kind) continue;
-                any = 1;
-                if (!m->ok) snprintf(descs[i], sizeof descs[i], "Can't be turned on: %s.", m->why);
-                else if (m->alt) /* (a server's other version, beside the player's own: Oaf's 2026-11-29) */
-                    snprintf(descs[i], sizeof descs[i], "A server's version of this mod%s%s, downloaded when you joined it: "
-                             "used online with that server. Offline, your own version is used.", m->version[0] ? ", version " : "", m->version);
-                else if (m->kind == MOD_SKIN && m->base >= 0)
-                    snprintf(descs[i], sizeof descs[i], "A skin for %s%s%s%s%s. In car select, Select changes the car's look.",
-                             profile_character_name(m->base), m->author[0] ? ", by " : "", m->author,
-                             m->version[0] ? ", version " : "", m->version);
-                else if (m->kind == MOD_CHARACTER && m->base >= 0)
-                    snprintf(descs[i], sizeof descs[i], "A driver of its own, built on %s%s%s%s%s. In car select after the game's cars.",
-                             profile_character_name(m->base), m->author[0] ? ", by " : "", m->author,
-                             m->version[0] ? ", version " : "", m->version);
-                else if (m->kind == MOD_ARENA) /* (playable since v1.0.x: its stale "not playable yet" line, seen 2026-11-29) */
-                    snprintf(descs[i], sizeof descs[i], "An arena%s%s%s%s. It is in every arena list: Challenge Match, Survival, "
-                             "Custom Tournament, and Random.", m->author[0] ? ", by " : "", m->author, m->version[0] ? ", version " : "",
-                             m->version);
-                else
-                    snprintf(descs[i], sizeof descs[i], "%s%s%s%s. Not playable yet: this game version only checks it.",
-                             m->author[0] ? "By " : "", m->author, m->author[0] && m->version[0] ? ", version " : m->version[0] ? "Version " : "",
-                             m->version);
-                Row *r = m->ok && !m->alt ? add_choice(m->name[0] ? m->name : m->id, descs[i], get_mod_on, set_mod_on, i, onoff_values, 2)
-                               : add_choice(m->name[0] ? m->name : m->id, descs[i], get_zero, set_none, i, m->ok ? server_copy : unavailable, 1);
-                r->small = 1;
-                r->locked = !m->ok || m->alt;
-            }
-            if (!any) add_locked("None installed", "Put mods in the game's mods folder (mods/README.txt says how).", "")->small = 1;
+        int kind = mod_list_kind, any = 0;
+        for (int i = 0; i < mods_count() && i < MODS_MAX; i++) {
+            const Mod *m = mods_get(i);
+            if (m->kind != kind) continue;
+            any = 1;
+            if (!m->ok) snprintf(descs[i], sizeof descs[i], "Can't be turned on: %s.", m->why);
+            else if (m->alt) /* (a server's other version, beside the player's own: Oaf's 2026-11-29) */
+                snprintf(descs[i], sizeof descs[i], "A server's version of this mod%s%s, downloaded when you joined it: "
+                         "used online with that server. Offline, your own version is used.", m->version[0] ? ", version " : "", m->version);
+            else if (m->kind == MOD_SKIN && m->base >= 0)
+                snprintf(descs[i], sizeof descs[i], "A skin for %s%s%s%s%s. In car select, Select changes the car's look.",
+                         profile_character_name(m->base), m->author[0] ? ", by " : "", m->author,
+                         m->version[0] ? ", version " : "", m->version);
+            else if (m->kind == MOD_CHARACTER && m->base >= 0)
+                snprintf(descs[i], sizeof descs[i], "A driver of its own, built on %s%s%s%s%s. In car select after the game's cars.",
+                         profile_character_name(m->base), m->author[0] ? ", by " : "", m->author,
+                         m->version[0] ? ", version " : "", m->version);
+            else if (m->kind == MOD_ARENA) /* (playable since v1.0.x: its stale "not playable yet" line, seen 2026-11-29) */
+                snprintf(descs[i], sizeof descs[i], "An arena%s%s%s%s. It is in every arena list: Challenge Match, Survival, "
+                         "Custom Tournament, and Random.", m->author[0] ? ", by " : "", m->author, m->version[0] ? ", version " : "",
+                         m->version);
+            else
+                snprintf(descs[i], sizeof descs[i], "%s%s%s%s. Not playable yet: this game version only checks it.",
+                         m->author[0] ? "By " : "", m->author, m->author[0] && m->version[0] ? ", version " : m->version[0] ? "Version " : "",
+                         m->version);
+            Row *r = m->ok && !m->alt ? add_choice(m->name[0] ? m->name : m->id, descs[i], get_mod_on, set_mod_on, i, onoff_values, 2)
+                           : add_choice(m->name[0] ? m->name : m->id, descs[i], get_zero, set_none, i, m->ok ? server_copy : unavailable, 1);
+            r->small = 1;
+            r->locked = !m->ok || m->alt;
         }
+        if (!any) add_locked("None installed", "Put mods in the game's mods folder (mods/README.txt says how).", "")->small = 1;
         break;
     }
     case PAGE_NETWORK:
@@ -8552,7 +8564,9 @@ static void compose(Image *c, PageId page, int sel, float *scroll)
                                         : page == PAGE_TWO_PLAYER && play_players == 3 ? "3 PLAYERS"
                                         : page == PAGE_TWO_PLAYER && play_players == 4 ? "4 PLAYERS"
                                         : page == PAGE_NET_MODE && net_lan ? "LAN"
-                                        : page == PAGE_CUSTOM_TOUR && net_hosting_versus() ? "VERSUS TOURNAMENT" : page_titles[page]);
+                                        : page == PAGE_CUSTOM_TOUR && net_hosting_versus() ? "VERSUS TOURNAMENT"
+                                        : page == PAGE_MOD_LIST ? (mod_list_kind == MOD_SKIN ? "SKINS" : mod_list_kind == MOD_CHARACTER ? "VEHICLES" : "ARENAS")
+                                        : page_titles[page]);
     for (char *q = title; *q; q++) *q = (char)toupper((unsigned char)*q);
     if ((page == PAGE_NET_SERVER && (!naming.active || naming.game_type == 4)) || page == PAGE_LOBBY)
         text_draw(c, page_titles[page], X(&v, 20 - lobby_ext(&v)), Y(&v, 6), S(&v, 24), TITLE);
@@ -10005,6 +10019,7 @@ static int run(PageId start)
             } else if (r->kind == ROW_PAGE && (pressed & (B_CROSS | B_START)) && r->page >= 0) {
                 opened_from[r->page] = sel;
                 came_from[r->page] = (int)page;
+                if (r->page == PAGE_MOD_LIST) mod_list_kind = r->arg; /* (Options > Mods: the kind chosen) */
                 if (r->page == PAGE_CONTROLS && (page == PAGE_LOBBY_PLAYER || page == PAGE_NET_PLAYER)) { /* a lobby's: that
                                                                      * player's controls; Back to their page, then the lobby */
                     lobby_controls = 1;
