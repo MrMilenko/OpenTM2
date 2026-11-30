@@ -4712,6 +4712,33 @@ void vp_PickupRespawnTick(CPU *c)
 #include "controls/bindings.h"
 void F_800DECA8_orig(CPU *c);
 static uint16_t prev_easy[16], prev_pad[16]; /* (the energy attacks: a press is a change; by human) */
+static uint8_t prev_trade[16];                 /* (the weapons-for-health button: by human) */
+/* trading weapons for health allowed: the game type's (the built-in ones have it off), a Custom Tournament and the
+ * game's own modes always (as the code does there) */
+static int vp_trade_allowed(void)
+{
+    const GameType *t = battle_rules();
+    int ui_custom_tour_on(void);
+    return !t || ui_custom_tour_on() || ((t->energy >> ENERGY_TRADE) & 1);
+}
+/* the weapons-for-health button (Easy Energy Attacks; Wolfenstinkle's 2026-11-29): as the code (car_input.c's
+ * 0x21431122): 3 health for each weapon held, specials too, at most 30, every weapon gone; its message and sound */
+static void easy_trade(CPU *c, uint32_t rec, int ok)
+{
+    if (!ok) {
+        if (vp_msg_player >= 0) mem_w8(c, GA(0x80180A04u), 1); /* (the "can't" sound) */
+        return;
+    }
+    int bonus = ((int16_t)mem_r16(c, rec + 0x7D6) + (int16_t)mem_r16(c, rec + 0x7EA)) * 3;
+    if (bonus > 30) bonus = 30;
+    int hp = (int32_t)mem_r32(c, rec + 0x1F0) + bonus, max = (int16_t)mem_r16(c, rec + 0x186);
+    mem_w32(c, rec + 0x1F0, (uint32_t)(hp < max ? hp : max));
+    for (int i = 0; i < 8; i++) mem_w16(c, rec + 0x7D6 + 2u * (uint32_t)i, 0);
+    mem_w16(c, rec + 0x7EA, 0);
+    if (vp_msg_player >= 0) guest_call(GA(0x800FBBC4u), 0x21, 0, 0, 0); /* hudMessagePost: this player's screen (another
+                                                                            * machine's player: none, as portHumanMessage) */
+    if (vp_msg_player >= 0) guest_call(GA(0x800D3334u), 0x18, 0, 0, 99); /* soundPlay, as the code's */
+}
 /* L1 + R1 jump and the weapon switch on the same shoulders: the game switches the moment one of them goes down
  * (weaponHumanCycleInput: then nothing more until both are up), so a jump's first shoulder switched the weapon
  * (Brimstone's report, 2026-11-23). The player's Jump-Weapon Switch Safety (Controls; 0 off, 1-3 game steps of 50 ms,
@@ -4752,7 +4779,30 @@ void vp_MoveCodes(CPU *c)
     if (cheat_dbg < 0) cheat_dbg = getenv("TM2PC_MOVE_DEBUG") != NULL;
     uint32_t code_was = cheat_dbg ? mem_r32(c, rec + 0xF4) : 0;
     int god_was = cheat_dbg ? mem_r8(c, rec + 0x1F4) : 0;
+    /* trading weapons for health off in the game type (the built-in ones; Wolfenstinkle's 2026-11-29): its code one press
+     * from done (Down, Up, Right, Left, Up, Up, Down: 7 presses) is changed to one no press can finish (a nibble 0, which
+     * no direction makes), and its last press refused with the "can't" sound */
+    int trade_ok = vp_trade_allowed(), trade_blocked = 0;
+    if (!trade_ok && mem_r8(c, rec + 0xF1) == 7 && mem_r32(c, rec + 0xF4) == 0x21431120u) {
+        mem_w32(c, rec + 0xF4, 0x21431020u);
+        trade_blocked = 1;
+    }
     F_800DECA8_orig(c);
+    if (trade_blocked && mem_r32(c, rec + 0xF4) == 0x21431022u) {
+        if (vp_msg_player >= 0) mem_w8(c, GA(0x80180A04u), 1); /* (this machine's player: the "can't" sound, as the game's) */
+        if (cheat_dbg) fprintf(stderr, "controls: weapons for health refused (off in the game type)\n");
+    }
+    if (who >= 0 && who <= (on ? 15 : 3)) { /* the weapons-for-health button: a press (not one held from before the battle) */
+        int humans_trade(int h);
+        int input_easy_trade(int p); /* runtime/input.c */
+        int held = on ? humans_trade(who) : input_easy_trade(who);
+        int fresh = held && !prev_trade[who] && !(rf < 6 && !no_guard);
+        prev_trade[who] = (uint8_t)(held != 0);
+        if (fresh) {
+            if (cheat_dbg) fprintf(stderr, "controls: player %d weapons for health (%s)\n", who + 1, trade_ok ? "traded" : "off in the game type");
+            easy_trade(c, rec, trade_ok);
+        }
+    }
     if (cheat_dbg && mem_r32(c, rec + 0xF4) != code_was)
         fprintf(stderr, "controls: move code %08X\n", mem_r32(c, rec + 0xF4));
     if (cheat_dbg && mem_r8(c, rec + 0x1F4) != god_was)
@@ -7676,7 +7726,7 @@ void vp_keep_register(void)
     KEEP(gun_seq); KEEP(gun_count); KEEP(specials); KEEP(special_n); KEEP(hunted_team); KEEP(hunted_tick); KEEP(mode_retarget);
     KEEP(watch_at); KEEP(spectate_at); KEEP(gun_level_given); KEEP(hill_x); KEEP(hill_y); KEEP(hill_z); KEEP(hill_holder); KEEP(hill_contested);
     KEEP(hill_moved); KEEP(hill_tick); KEEP(hill_count); KEEP(hill_spot_of); KEEP(duo_ended); KEEP(duo_win_human); KEEP(duo_win_ai);
-    KEEP(duo_win_team); KEEP(prev_easy); KEEP(prev_pad); KEEP(hill_goal); KEEP(jugg_damage); KEEP(jugg_frac); KEEP(jc_pending); KEEP(jc_driver);
+    KEEP(duo_win_team); KEEP(prev_easy); KEEP(prev_pad); KEEP(prev_trade); KEEP(hill_goal); KEEP(jugg_damage); KEEP(jugg_frac); KEEP(jc_pending); KEEP(jc_driver);
     void feats_keep_register(void); /* profile/feat_hooks.c: the last hits */
     feats_keep_register();
     void ui_keep_register(void); /* ui/options.c: a Versus Tournament's totals (the honorable mentions), its computer cars */

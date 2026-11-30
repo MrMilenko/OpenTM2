@@ -12,7 +12,9 @@ enum { BATTLE_OPPONENT_SLOTS = 15, BATTLE_OPPONENT_CARS = 12 }; /* opponents a m
                                                               * cars_ai_max(), vplus/cars.h); cars 0..11 can be opponents */
 enum { BATTLE_DRIVERS = 14 };
 enum { BATTLE_WEAPONS = 7 };           /* the pickups: homing, fire, power, napalm, remote, ricochet, lightning */
-enum { ENERGY_FREEZE, ENERGY_MINES, ENERGY_NAPALM, ENERGY_SHIELD, ENERGY_INVISIBILITY, ENERGY_VOLLEY, ENERGY_COUNT };
+enum { ENERGY_FREEZE, ENERGY_MINES, ENERGY_NAPALM, ENERGY_SHIELD, ENERGY_INVISIBILITY, ENERGY_VOLLEY,
+       ENERGY_TRADE, /* trading weapons for health (Down, Up, Right, Left, Up, Up, Down, Down; Wolfenstinkle's 2026-11-29) */
+       ENERGY_COUNT };
 enum { HAZARD_ICE, HAZARD_LAVA, HAZARD_VEHICLES, HAZARD_COUNT };
 enum { DEST_LA_QUAKE, DEST_EIFFEL, DEST_MOSCOW_DISH, DEST_NEW_YORK, DEST_HOLLAND, DEST_COUNT };
 enum { FALL_DEATH, FALL_DAMAGE_10, FALL_DAMAGE_25, FALL_DAMAGE_50, FALL_DAMAGE_75, FALL_NONE, FALL_COUNT };
