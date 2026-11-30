@@ -5775,10 +5775,14 @@ static void mode_frame(void)
 static int hill_status(int p, char *out, size_t n);
 static const char *const type_names[16] = {"", "SWEET TOOTH", "HAMMERHEAD", "OUTLAW 2", "WARTHOG", "MR. GRIMM", "GRASSHOPPER",
     "THUMPER", "SPECTRE", "ROADKILL", "TWISTER", "AXEL", "MR. SLAM", "SHADOW", "MINION", "DARK TOOTH"};
+int vp_mode_line_wide(void) /* vplus/hud_layout.c: the mode's line is long (Gun Game's weapon): the kill feed under the bar */
+{
+    return vp_dm() && mode_is(MODE_GUN_GAME);
+}
 static int mode_status(int p, char *out, size_t n)
 {
     if (!vp_dm()) return 0;
-    if (mode_is(MODE_GUN_GAME)) { /* the player's level and its weapon: "LEVEL 17: MACHINE GUN" (the user's 2026-11-30: which
+    if (mode_is(MODE_GUN_GAME)) { /* the player's level and its weapon: "LV 17: MACHINE GUN" (the user's 2026-11-30: which
                                    * weapon each level wants, the last one's machine gun not said anywhere) */
         for (int i = 0; i < match_cars(); i++) {
             const MatchCar *m = match_car(i);
@@ -5788,7 +5792,7 @@ static int mode_status(int p, char *out, size_t n)
             if (g < GUN_COUNT) snprintf(what, sizeof what, "%s", battle_gun_names[g]);
             else snprintf(what, sizeof what, "%s'S SPECIAL", type_names[(g - GUN_COUNT) & 15]);
             for (char *q = what; *q; q++) *q = (char)toupper((unsigned char)*q);
-            snprintf(out, n, "LEVEL %d: %s", lvl + 1, what);
+            snprintf(out, n, "LV %d: %s", lvl + 1, what); /* ("LV": shorter, the user's) */
             return 1;
         }
         return 0;
@@ -6110,6 +6114,8 @@ static void hud_extra_print(CPU *c, int p, int x, int right, int big_y, int smal
         if (w > widest) widest = w;
     }
     int top = hudlay_feed_top(widest * FEED_SCALE);
+    if (vp_mode_line_wide()) top += 12; /* (Gun Game's "LV 17: MACHINE GUN" line, under the bar: the feed a line lower, not
+                                         * over it; the user's 2026-11-30) */
     if (getenv("TM2PC_FEED_DEBUG") && widest) fprintf(stderr, "feed: player %d widest %d top %d right %d\n", p, widest, top, right);
     hudlay_force(G_TR);
     hudlay_prescale(right, top, FEED_SCALE);
