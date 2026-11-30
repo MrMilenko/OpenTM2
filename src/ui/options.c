@@ -258,7 +258,34 @@ static struct {
     int online;                                   /* made hosting a server (online ids) */
     char who[PROFILE_SAVE_PLAYERS][32];           /* each seat's profile ("" a guest); online the lobby's names */
     unsigned char ids[PROFILE_SAVE_PLAYERS][8];   /* online: each seat's profile online id (all 0 a guest) */
+    char skins[PROFILE_SAVE_PLAYERS][40];         /* each player's mod car (a skin or a mod character): its uid, "" none */
 } saving;
+/* (a save's) each player's mod car now, a skin or a mod character, by its mod's uid ("" the plain car): Dreaming Oni's
+ * 2026-11-29, a reloaded run came back on the plain car */
+static void saving_skins(void)
+{
+    int mod_cars_human_car(int h); /* vplus/mod_cars.c */
+    const char *mod_car_uid(int number);
+    for (int p = 0; p < PROFILE_SAVE_PLAYERS; p++) {
+        int number = p < saving.players ? mod_cars_human_car(p) : -1;
+        const char *uid = number >= 0x20 ? mod_car_uid(number) : NULL;
+        snprintf(saving.skins[p], sizeof saving.skins[p], "%s", uid ? uid : "");
+    }
+}
+/* a saved player's mod car back (its uid): its car number while it is installed, on, and still that car's (the save's
+ * driver its base), else -1 (the plain car, as a save from before) */
+static int saved_skin_number(const char *uid, int car)
+{
+    int mod_car_number_of(int mod_index), mod_car_base(int number), mod_car_on(int number);
+    if (!uid || !uid[0]) return -1;
+    for (int i = 0; i < mods_count(); i++) {
+        const Mod *m = mods_get(i);
+        if (!m->ok || m->alt || strcmp(m->uid, uid)) continue;
+        int number = mod_car_number_of(i);
+        if (number >= 0x20 && mod_car_on(number) && mod_car_base(number) == car) return number;
+    }
+    return -1;
+}
 /* A save's players against the seats now (any order: each one's car goes with them; every guest one profile): map[seat]
  * the save's seat, 1 when they are the same players. A save from before 2026-11-10 (who not kept): anyone, in order. */
 static int save_seat_match(const ProfileSave *sv, int seats, const char (*names)[32], const unsigned char (*ids)[8], int *map)
@@ -9929,9 +9956,11 @@ static int run(PageId start)
                     prev = 0xFFFF;
                     Psyz_VideoSetDisplayRGB24Fill(1);
                 } else if (r->act == ACT_LOAD_SLOT && saving.active) { /* any slot: saved over */
+                    saving_skins();
                     profile_set_tournament_save_who(r->arg, saving.level, saving.players, saving.cars, saving.difficulty,
                                                     saving.online, (const char (*)[32])saving.who,
                                                     saving.online ? (const unsigned char (*)[8])saving.ids : NULL);
+                    profile_set_tournament_save_skins(r->arg, (const char (*)[40])saving.skins);
                     saving.saved = r->arg + 1;
                     fprintf(stderr, "tournament: saved in slot %d (level %d)\n", r->arg + 1, saving.level);
                     menu_sound(1);
@@ -12416,8 +12445,16 @@ static uint32_t local_play_from(int two_menu)
         if (sv->level == 8) /* level 8 from its start (Dark Tooth comes after), or a password's Dark Tooth stage */
             guest_call(GA(0x801377FCu), S, (uint32_t)(password_start && pw.flag), 0, 0);
         guest_call(GA(0x80137814u), S, (uint32_t)sv->level, 0, 0);
-        guest_call(GA(0x801378A4u), S, 0, (uint32_t)sv->cars[0], 0);
-        if (coop) guest_call(GA(0x801378A4u), S, 1, (uint32_t)sv->cars[1], 0);
+        /* each player's car: its mod car (a skin, a character) when the save has one still here, else the plain car */
+        int skin_number[PROFILE_SAVE_PLAYERS];
+        for (int p = 0; p < PROFILE_SAVE_PLAYERS; p++)
+            skin_number[p] = p < sv->players ? saved_skin_number(sv->skin[p], sv->cars[p]) : -1;
+        guest_call(GA(0x801378A4u), S, 0, (uint32_t)(skin_number[0] >= 0 ? skin_number[0] : sv->cars[0]), 0);
+        if (coop) guest_call(GA(0x801378A4u), S, 1, (uint32_t)(skin_number[1] >= 0 ? skin_number[1] : sv->cars[1]), 0);
+        for (int h = 2; h < sv->players && h < PROFILE_SAVE_PLAYERS; h++) mod_cars_human_number(h, skin_number[h]); /* (players 3-4) */
+        for (int p = 0; p < sv->players && p < PROFILE_SAVE_PLAYERS; p++)
+            if (sv->skin[p][0]) fprintf(stderr, "local play: player %d's mod car %s%s\n", p + 1, sv->skin[p],
+                                        skin_number[p] >= 0 ? "" : " not here (or off): the plain car");
         uint32_t value = guest_call(GA(0x8012AFE8u), S, guest_call(GA(0x80137808u), S, 0, 0, 0), 0, 0);
         if (sv->level == 8 && password_start && pw.flag) /* the Dark Tooth stage: him alone, as 8012E908's password path
                                                            * (the level's 8 asked for: "Relocatable texture not loaded",
@@ -15812,8 +15849,10 @@ static void net_tour_save(void) /* (host) SAVE between levels: the next level, e
     from_title = 0;
     if (getenv("TM2PC_TEST_TOUR_SAVE")) { /* tests: into slot N, no page */
         int slot = atoi(getenv("TM2PC_TEST_TOUR_SAVE")) - 1;
+        saving_skins();
         profile_set_tournament_save_who(slot, saving.level, saving.players, saving.cars, saving.difficulty, 1,
                                         (const char (*)[32])saving.who, (const unsigned char (*)[8])saving.ids);
+        profile_set_tournament_save_skins(slot, (const char (*)[40])saving.skins);
         saving.saved = slot + 1;
     } else run(PAGE_LOAD);
     saving.active = 0;

@@ -489,6 +489,17 @@ void profile_preview_save(int slot, int level, int players, const int *cars, int
     snprintf(v->when, sizeof v->when, "2026-10-06 12:00");
 }
 
+void profile_set_tournament_save_skins(int slot, const char (*skins)[40])
+{
+    if (slot < 0 || slot >= PROFILE_SAVES || !saves[slot].used || !skins) return;
+    int any = 0;
+    for (int p = 0; p < PROFILE_SAVE_PLAYERS; p++) {
+        int ok = strlen(skins[p]) == 32 && strspn(skins[p], "0123456789abcdef") == 32; /* (a uid, or none) */
+        snprintf(saves[slot].skin[p], sizeof saves[slot].skin[p], "%s", ok ? skins[p] : "");
+        any |= ok;
+    }
+    if (any) profile_save();
+}
 void profile_clear_tournament_save(int slot)
 {
     if (slot < 0 || slot >= PROFILE_SAVES) return;
@@ -512,6 +523,9 @@ static void load_save_key(int slot, const char *key, const char *val)
     else if (!strcmp(key, "saved")) snprintf(v->when, sizeof v->when, "%s", val);
     else if (!strcmp(key, "check")) snprintf(save_checks[slot], sizeof save_checks[slot], "%s", val);
     else if (!strcmp(key, "online")) v->online = !SDL_strcasecmp(val, "yes");
+    else if (!strncmp(key, "skin", 4) && key[4] >= '1' && key[4] < '1' + PROFILE_SAVE_PLAYERS && !key[5] && strlen(val) == 32 &&
+             strspn(val, "0123456789abcdef") == 32) /* (a player's mod car: its uid) */
+        snprintf(v->skin[key[4] - '1'], sizeof v->skin[0], "%s", val);
     else if (!strncmp(key, "player", 6) && key[6] >= '1' && key[6] < '1' + PROFILE_SAVE_PLAYERS && !key[7]) {
         v->ident = 1; /* (a seat's profile, or "guest") */
         snprintf(v->who[key[6] - '1'], sizeof v->who[0], "%s", SDL_strcasecmp(val, "guest") ? val : "");
@@ -771,6 +785,8 @@ void profile_save(void)
             fprintf(f, "players = %d\n", v->players);
             for (int p = 1; p < v->players; p++) fprintf(f, "driver%d = %s\n", p + 1, profile_character_name(v->cars[p]));
         }
+        for (int p = 0; p < v->players && p < PROFILE_SAVE_PLAYERS; p++) /* (a player's mod car: its uid) */
+            if (v->skin[p][0]) fprintf(f, "skin%d = %s\n", p + 1, v->skin[p]);
         if (v->ident) { /* who played it: each seat's profile ("guest" none), online their ids too */
             if (v->online) fprintf(f, "online = yes\n");
             for (int p = 0; p < v->players && p < PROFILE_SAVE_PLAYERS; p++) {
