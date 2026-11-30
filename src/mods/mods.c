@@ -436,6 +436,14 @@ static const Mod *find_id(const char *id, const Mod *not)
         if (&mods[i] != not && !strcmp(mods[i].id, id)) return &mods[i];
     return NULL;
 }
+static int folder_has_tilde(const char *dir) /* its last folder's name (".../mods/arenas/<name>/") has a '~' */
+{
+    size_t len = strlen(dir);
+    const char *end = dir + len, *p = end;
+    if (p > dir) p--; /* (the slash at the end) */
+    while (p > dir && p[-1] != '/' && p[-1] != '\\') p--;
+    return memchr(p, '~', (size_t)(end - p)) != NULL;
+}
 static void check_across(void)
 {
     for (int i = 0; i < count; i++) {
@@ -452,8 +460,13 @@ static void check_across(void)
             while (name > other && name[-1] != '/' && name[-1] != '\\') name--;
             int name_len = (int)(other + len - name) - (len ? 1 : 0);
             if (name_len > 40) name_len = 40; /* (why: 120 letters) */
-            if (!strcmp(mods[k].id, m->id))
+            if (!strcmp(mods[k].id, m->id) && mods[k].fingerprint == m->fingerprint)
                 problem(m, "the same mod as %.*s (id and uid): keep one", name_len, name);
+            else if (!strcmp(mods[k].id, m->id)) { /* another version (a server's, downloaded beside the player's own,
+                                                    * Oaf's 2026-11-29): both kept; the one in a "<id>~..." folder only
+                                                    * online, with a server that has exactly it */
+                (folder_has_tilde(mods[k].dir) && !folder_has_tilde(m->dir) ? &mods[k] : m)->alt = 1;
+            }
             else
                 problem(m, "the same uid as %.*s, a copied folder? Make a new mod with OpenTM2.exe --new-mod", name_len, name);
         }
@@ -570,13 +583,18 @@ void mods_ini_write(FILE *f)
     }
 }
 static char online_uids[MODS_MAX][40];
+static unsigned long long online_fps[MODS_MAX];
 static int online_count = -1; /* -1: no server's set */
-void mods_online_set(const char (*uids)[40], int count)
+void mods_online_set(const char (*uids)[40], const unsigned long long *fingerprints, int count)
 {
     online_count = uids ? (count < 0 ? 0 : count > MODS_MAX ? MODS_MAX : count) : -1;
-    for (int i = 0; i < online_count; i++) snprintf(online_uids[i], sizeof online_uids[i], "%s", uids[i]);
+    for (int i = 0; i < online_count; i++) {
+        snprintf(online_uids[i], sizeof online_uids[i], "%s", uids[i]);
+        online_fps[i] = fingerprints ? fingerprints[i] : 0;
+    }
     generation++;
 }
+int mods_online_mod(int i) { return i >= 0 && i < online_count ? mods_find(online_uids[i], online_fps[i]) : -1; }
 int mods_online(void) { return online_count >= 0; }
 const char *mods_online_uid(int i) { return i >= 0 && i < online_count ? online_uids[i] : NULL; } /* (the server's order) */
 int mods_find(const char *uid, unsigned long long fingerprint)
@@ -588,11 +606,12 @@ int mods_find(const char *uid, unsigned long long fingerprint)
 int mod_on(const Mod *m)
 {
     if (!m->ok) return 0;
-    if (online_count >= 0) { /* a server's: its mods only */
+    if (online_count >= 0) { /* a server's: its mods only, exactly its versions */
         for (int i = 0; i < online_count; i++)
-            if (!strcmp(online_uids[i], m->uid)) return 1;
+            if (!strcmp(online_uids[i], m->uid) && online_fps[i] == m->fingerprint) return 1;
         return 0;
     }
+    if (m->alt) return 0; /* (a server's other version: offline the player's own) */
     const Switch *w = switch_of(m->uid, 0);
     return !w || w->on;
 }

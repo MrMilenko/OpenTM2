@@ -1360,10 +1360,10 @@ static int mod_arenas(int *out) /* their indexes (mods_get) */
 {
     int n = 0;
     if (mods_online()) {
-        const char *uid;
-        for (int i = 0; n < ARENA_MODS_MAX && (uid = mods_online_uid(i)); i++)
-            for (int j = 0; j < mods_count(); j++)
-                if (mods_get(j)->kind == MOD_ARENA && mods_get(j)->ok && !strcmp(mods_get(j)->uid, uid)) { out[n++] = j; break; }
+        for (int i = 0; n < ARENA_MODS_MAX && mods_online_uid(i); i++) { /* (exactly the server's version) */
+            int j = mods_online_mod(i);
+            if (j >= 0 && mods_get(j)->kind == MOD_ARENA) out[n++] = j;
+        }
         return n;
     }
     for (int j = 0; j < mods_count() && n < ARENA_MODS_MAX; j++)
@@ -4848,7 +4848,7 @@ static void build(PageId page)
     case PAGE_MODS: { /* every mod in mods/, by kind: on or off (kept in tm2pc.ini), or why it cannot be used */
         static const char *const kind_titles[MOD_KINDS] = {"Cars", "Skins", "Arenas", "Tournaments"};
         static const int kind_order[MOD_KINDS] = {MOD_SKIN, MOD_CHARACTER, MOD_ARENA, MOD_TOURNAMENT};
-        static const char *const unavailable[1] = {"UNAVAILABLE"};
+        static const char *const unavailable[1] = {"UNAVAILABLE"}, *const server_copy[1] = {"SERVER'S"};
         static char descs[MODS_MAX][240];
         add_choice("Mod Cars in Random", "On: Random computer drivers can be mod cars, in Challenge Match, Custom "
                    "Tournament and Survival.",
@@ -4861,6 +4861,9 @@ static void build(PageId page)
                 if (m->kind != kind) continue;
                 any = 1;
                 if (!m->ok) snprintf(descs[i], sizeof descs[i], "Can't be turned on: %s.", m->why);
+                else if (m->alt) /* (a server's other version, beside the player's own: Oaf's 2026-11-29) */
+                    snprintf(descs[i], sizeof descs[i], "A server's version of this mod%s%s, downloaded when you joined it: "
+                             "used online with that server. Offline, your own version is used.", m->version[0] ? ", version " : "", m->version);
                 else if (m->kind == MOD_SKIN && m->base >= 0)
                     snprintf(descs[i], sizeof descs[i], "A skin for %s%s%s%s%s. In car select, Select changes the car's look.",
                              profile_character_name(m->base), m->author[0] ? ", by " : "", m->author,
@@ -4869,14 +4872,18 @@ static void build(PageId page)
                     snprintf(descs[i], sizeof descs[i], "A driver of its own, built on %s%s%s%s%s. In car select after the game's cars.",
                              profile_character_name(m->base), m->author[0] ? ", by " : "", m->author,
                              m->version[0] ? ", version " : "", m->version);
+                else if (m->kind == MOD_ARENA) /* (playable since v1.0.x: its stale "not playable yet" line, seen 2026-11-29) */
+                    snprintf(descs[i], sizeof descs[i], "An arena%s%s%s%s. It is in every arena list: Challenge Match, Survival, "
+                             "Custom Tournament, and Random.", m->author[0] ? ", by " : "", m->author, m->version[0] ? ", version " : "",
+                             m->version);
                 else
                     snprintf(descs[i], sizeof descs[i], "%s%s%s%s. Not playable yet: this game version only checks it.",
                              m->author[0] ? "By " : "", m->author, m->author[0] && m->version[0] ? ", version " : m->version[0] ? "Version " : "",
                              m->version);
-                Row *r = m->ok ? add_choice(m->name[0] ? m->name : m->id, descs[i], get_mod_on, set_mod_on, i, onoff_values, 2)
-                               : add_choice(m->name[0] ? m->name : m->id, descs[i], get_zero, set_none, i, unavailable, 1);
+                Row *r = m->ok && !m->alt ? add_choice(m->name[0] ? m->name : m->id, descs[i], get_mod_on, set_mod_on, i, onoff_values, 2)
+                               : add_choice(m->name[0] ? m->name : m->id, descs[i], get_zero, set_none, i, m->ok ? server_copy : unavailable, 1);
                 r->small = 1;
-                r->locked = !m->ok;
+                r->locked = !m->ok || m->alt;
             }
             if (!any) add_locked("None installed", "Put mods in the game's mods folder (mods/README.txt says how).", "")->small = 1;
         }

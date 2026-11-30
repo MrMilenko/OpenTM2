@@ -61,8 +61,9 @@ static const uint8_t *get_str(const uint8_t *r, const uint8_t *end, char *out, i
 static void set_online(void) /* the server's mods on, every other off */
 {
     static char uids[LOBBY_MODS_MAX][40];
-    for (int i = 0; i < list_n; i++) snprintf(uids[i], sizeof uids[i], "%s", list[i].uid);
-    mods_online_set(uids, list_n);
+    static unsigned long long fps[LOBBY_MODS_MAX];
+    for (int i = 0; i < list_n; i++) snprintf(uids[i], sizeof uids[i], "%s", list[i].uid), fps[i] = list[i].fingerprint;
+    mods_online_set(uids, fps, list_n);
 }
 static int have(int i) { return mods_find(list[i].uid, list[i].fingerprint) >= 0; }
 
@@ -302,7 +303,7 @@ void lobby_mods_detach(void)
     why[0] = 0;
     state = LOBBY_MODS_NONE;
     memset(serve, 0, sizeof serve);
-    if (mods_online()) mods_online_set(NULL, 0);
+    if (mods_online()) mods_online_set(NULL, NULL, 0);
 }
 void lobby_mods_frame(void)
 {

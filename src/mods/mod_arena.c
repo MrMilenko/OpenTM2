@@ -130,9 +130,16 @@ int mod_arena_choose(const char *id)
 {
     chosen = 0;
     if (!id || !id[0]) return 0;
-    for (int i = 0; i < mods_count(); i++) {
+    /* (two versions of one arena, the player's and a server's: the one in use, mod_on, first; then the player's own) */
+    int pick = -1;
+    for (int pass = 0; pass < 2 && pick < 0; pass++)
+        for (int i = 0; i < mods_count() && pick < 0; i++) {
+            const Mod *m = mods_get(i);
+            if (m->kind != MOD_ARENA || !m->ok || (strcmp(m->id, id) && strcmp(m->uid, id))) continue;
+            if (pass == 0 ? mod_on(m) : !m->alt) pick = i;
+        }
+    for (int i = pick; i >= 0 && i == pick; i++) {
         const Mod *m = mods_get(i);
-        if (m->kind != MOD_ARENA || !m->ok || (strcmp(m->id, id) && strcmp(m->uid, id))) continue;
         memset(&ma, 0, sizeof ma);
         snprintf(ma.dir, sizeof ma.dir, "%s", m->dir);
         snprintf(ma.name, sizeof ma.name, "%s", m->name);

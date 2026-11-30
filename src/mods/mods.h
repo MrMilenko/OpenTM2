@@ -40,6 +40,8 @@ typedef struct {
     unsigned long long fingerprint; /* its allowed files' (mod_files.c): the same mod on every machine has the same */
     long bytes;           /* those files' size */
     char why[120];        /* else the first problem, for the menus ("missing car.dmd") */
+    int alt;              /* another version of a mod here (the same id and uid, other files: a server's, downloaded):
+                           * used only online, with a server that has exactly it; offline the player's own is (mod_on) */
 } Mod;
 
 extern const char *const mod_kind_folders[MOD_KINDS]; /* "characters", "skins", "arenas", "tournaments" */
@@ -63,9 +65,10 @@ int mods_generation(void);
  * Survival; the game's Tournament never), [mods] random_characters */
 int mods_cpu_characters(void);
 void mods_set_cpu_characters(int on);
-/* Online: a server's mods are on and every other mod is off while it is set (uids: 32 hex digits each, count of them);
- * 0 clears it (back to Options > Mods). */
-void mods_online_set(const char (*uids)[40], int count);
+/* Online: a server's mods are on and every other mod is off while it is set (uids: 32 hex digits each, and each one's
+ * fingerprint: exactly that version; count of them); NULL clears it (back to Options > Mods). */
+void mods_online_set(const char (*uids)[40], const unsigned long long *fingerprints, int count);
+int mods_online_mod(int i); /* the server's i-th mod: its index here (that uid and those files), -1 */
 int mods_online(void); /* the server's set is in force */
 const char *mods_online_uid(int i); /* its i-th mod's uid, in the server's order; NULL past the end */
 int mods_find(const char *uid, unsigned long long fingerprint); /* the mod with that uid and those files: its index, -1 */
