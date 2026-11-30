@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "lobby.h"
 
-enum { LOBBY_MODS_MAX = 32 };
+enum { LOBBY_MODS_MAX = 96 }; /* a server's mods (32 until v1.1.3; the list's message holds about 100) */
 enum { LOBBY_MODS_NONE, LOBBY_MODS_WAITING /* for the host's list */, LOBBY_MODS_ASK /* some missing: ask the player */,
        LOBBY_MODS_DOWNLOADING, LOBBY_MODS_READY, LOBBY_MODS_FAILED };
 typedef struct {
