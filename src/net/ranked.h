@@ -104,7 +104,7 @@ static inline RankedVerdict ranked_judge(const RankedRules *r)
     if ((r->hazards & RK_HAZARDS_ALL) != RK_HAZARDS_ALL) v.tags |= RT_NO_HAZARDS;
     if ((r->destructibles & RK_DEST_ALL) != RK_DEST_ALL) v.tags |= RT_NO_DESTRUCTIBLES;
     if (r->falloff != 0) v.tags |= RT_NO_FALL_DEATHS;
-    if (r->mines == RK_MINES_NEVER) v.tags |= RT_MINES_STAY;
+    /* (the mine timer, any of its settings: no note; the user's 2026-11-30. RT_MINES_STAY kept for older records) */
     if ((r->drivers & RK_DRIVERS_ALL) != RK_DRIVERS_ALL || (r->drivers & RK_DRIVER_DT_OFF)) v.tags |= RT_LIMITED_CARS;
     if (r->teams) v.tags |= RT_TEAMS;
     if (r->mod_arena) v.tags |= RT_MOD_ARENA;
