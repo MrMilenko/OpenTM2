@@ -1438,7 +1438,7 @@ static char mode_coming[MODE_COUNT][160];
 static const char *const weapon_names[BATTLE_WEAPONS] = {"Homing missiles", "Fire missiles", "Power missiles",
                                                          "Napalm", "Remote bombs", "Ricochet bombs", "Lightning"};
 static const char *const energy_names[ENERGY_COUNT] = {"Freeze", "Mines", "Napalm", "Shield", "Invisibility",
-                                                       "Minion's volley"};
+                                                       "Minion's volley", "Weapons for health"};
 static const char *const fall_values[FALL_COUNT] = {"DEATH", "10% DAMAGE", "25% DAMAGE", "50% DAMAGE", "75% DAMAGE",
                                                     "NO PENALTY"};
 /* the game brings back a random pickup every 200 frames: about every 7 seconds */
@@ -2286,13 +2286,15 @@ static void build_battle(PageId page)
     case PAGE_BATTLE_ENERGY:
         for (int i = 0; i < ENERGY_COUNT; i++) {
             static const int shown[ENERGY_COUNT] = {ENERGY_FREEZE, ENERGY_MINES, ENERGY_SHIELD, ENERGY_NAPALM, ENERGY_INVISIBILITY,
-                                                    ENERGY_VOLLEY}; /* (Shield above Napalm, the user's 2026-10-29) */
+                                                    ENERGY_VOLLEY, ENERGY_TRADE}; /* (Shield above Napalm, the user's 2026-10-29) */
             int e = shown[i];
             if (net_hosting && (BATTLE_ONLINE_NEVER_ENERGY >> e & 1u)) { /* (never online: the host's rules leave it out) */
                 add_locked(energy_names[e], "Always off online.", "OFF");
                 continue;
             }
-            add_choice(energy_names[e], e == ENERGY_VOLLEY ? "Up, Down, Up, Up: any car's volley (always off online)."
+            add_choice(energy_names[e], e == ENERGY_TRADE ? "Down, Up, Right, Left, Up, Up, Down, Down: your weapons traded "
+                       "for health (3 a weapon, at most 30)."
+                       : e == ENERGY_VOLLEY ? "Up, Down, Up, Up: any car's volley (always off online)."
                        : e == ENERGY_INVISIBILITY ? "This energy attack on or off (always off online)." : "This energy attack on or off.",
                        get_gt_energy, set_gt_energy, e, onoff_values, 2);
             if (e == ENERGY_MINES) /* (beside the mines, the user's 2026-11-26) */

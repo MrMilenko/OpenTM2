@@ -456,8 +456,9 @@ uint16_t input_easy_buttons(int p) /* the D-pad of a player with energy attacks 
 {
     /* tests: TM2PC_TEST_ENERGY=I:V, player 1's energy row I (bind_energy_names) held for 6 VBlanks from VBlank V */
     static const uint16_t as[BIND_ENERGY] = {PSX_UP, PSX_DOWN, PSX_LEFT, PSX_RIGHT, 0x100, 0x1000, 0x2000,
-                                             0x4000, 0x8000}; /* (0x1000 jump, 0x2000 napalm, 0x4000 volley, 0x8000 the
-                                                               * freeze fired behind) */
+                                             0x4000, 0x8000, 0}; /* (0x1000 jump, 0x2000 napalm, 0x4000 volley, 0x8000 the
+                                                               * freeze fired behind; weapons for health: no bit left here,
+                                                               * input_easy_trade) */
     static int test_i = -2;
     static long long test_v;
     if (test_i == -2) {
@@ -482,6 +483,26 @@ uint16_t input_easy_buttons(int p) /* the D-pad of a player with energy attacks 
         if (held || (keys && k > 0 && k < SDL_SCANCODE_COUNT && keys[k])) bits |= as[i];
     }
     return bits;
+}
+
+/* the weapons-for-health button held (Easy Energy Attacks; its own, none by default): the throttle's input carries it
+ * online (vplus/humans.c), the easy word having no bit left */
+int input_easy_trade(int p)
+{
+    if (p < 0 || p > 3 || !bind_easy_energy(p) || input_pads_off) return 0;
+    static int test_v = -2; /* tests: TM2PC_TEST_TRADE=V, player 1's held for 6 VBlanks from VBlank V */
+    if (test_v == -2) test_v = getenv("TM2PC_TEST_TRADE") ? atoi(getenv("TM2PC_TEST_TRADE")) : -1;
+    if (test_v >= 0 && p == 0 && M.vblanks >= (uint64_t)test_v && M.vblanks < (uint64_t)test_v + 6) return 1;
+    uint16_t pad = pads[p] ? gamepad_bits(pads[p]) : 0;
+    if (pad & PSX_SELECT) return 0;
+    int b = bind_energy_button(p, BIND_ENERGY_TRADE), k = bind_energy_key(p, BIND_ENERGY_TRADE);
+    const bool *keys = input_keys(0);
+    static const SDL_GamepadButton dpad[4] = {SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+                                              SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT};
+    int held = b >= 5 && b <= 8 ? pads[p] && SDL_GetGamepadButton(pads[p], dpad[b - 5]) /* (as input_easy_buttons) */
+             : b >= BIND_STICK && b <= BIND_LSTICK + 3 ? stick_held(pads[p], b)
+             : b && (pad & button_bits[b]) != 0;
+    return held || (keys && k > 0 && k < SDL_SCANCODE_COUNT && keys[k]);
 }
 
 /* For the port's own menus (src/ui): the PS1 buttons held on the keyboard
