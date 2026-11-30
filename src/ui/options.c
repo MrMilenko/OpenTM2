@@ -14527,7 +14527,10 @@ void ui_SceneDraw(CPU *c)
 {
     uint32_t obj = c->r[4], frame = c->r[5];
     uint16_t id = mem_r16(c, obj);
-    if (id == 9007) carsel_second = mem_r16(c, obj + 8) != 0; /* the driver's second portrait: chosen */
+    /* the driver's second portrait: chosen. The game's own frames only: a redraw between frames (60 FPS, vplus/interp.c)
+     * can come just after car select's scene ended and the game put the object back, and the first portrait then stayed
+     * up until the next screen (SG's "the expression changes back", 2026-11-29) */
+    if (id == 9007 && interp_scene_t() < 0) carsel_second = mem_r16(c, obj + 8) != 0;
     if (id == 9001 || id == 9002) carsel_title_x[id - 9001] = (int32_t)mem_r32(c, obj + 24); /* the titles slide in */
     if (!cl.on) {
         if (id == ARROW_OBJ && carsel_active && turntable_on()) return; /* (tools: no arrows beside the car) */
