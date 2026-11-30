@@ -60,7 +60,7 @@ typedef struct {
 
 /* the game's own numbers (profile/battle.c battle_type_defaults; pickupAmmoTable: 2 each, remote bombs 1) */
 enum { RK_WEAPONS_ALL = 0x7F, RK_ENERGY_FREEZE = 1, RK_ENERGY_MINES = 2, RK_ENERGY_NAPALM = 4, RK_ENERGY_SHIELD = 8,
-       RK_ENERGY_INVISIBILITY = 16, RK_ENERGY_VOLLEY = 32, RK_SPECIAL_NORMAL = 2, RK_HAZARDS_ALL = 7, RK_DEST_ALL = 31,
+       RK_ENERGY_INVISIBILITY = 16, RK_ENERGY_VOLLEY = 32, RK_ENERGY_TRADE = 64, RK_SPECIAL_NORMAL = 2, RK_HAZARDS_ALL = 7, RK_DEST_ALL = 31,
        RK_DRIVERS_ALL = 0x3FFF, RK_DRIVER_DT_OFF = 0x8000, RK_MINES_NEVER = 2 };
 static const uint8_t rk_default_ammo[7] = {2, 2, 2, 2, 1, 2, 2};
 
@@ -84,6 +84,8 @@ static inline RankedVerdict ranked_judge(const RankedRules *r)
     if (r->machines < 3) RK_NO("FEWER THAN 3 MACHINES");
     if (r->cpus) RK_NO("COMPUTER CARS");
     if (r->mod_cars) RK_NO("MOD CARS");
+    if (r->energy & RK_ENERGY_TRADE) /* (weapons for health: off in the built-in types, the user's 2026-11-29) */
+        RK_NO("WEAPONS FOR HEALTH");
     if (r->energy & (RK_ENERGY_VOLLEY | RK_ENERGY_INVISIBILITY | RK_ENERGY_NAPALM)) /* (the secret ones: the built-in types
                                                                        * have them off, the user's 2026-10-30) */
         RK_NO("SECRET ENERGY ATTACKS");

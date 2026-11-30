@@ -39,6 +39,7 @@ int main(void)
     r = base(); r.kind = RK_SURVIVAL; r.lan = 1; r.coop_ranked = 1; expect("survival on LAN", r, RANK_NONE, "LAN GAME", 0);
     r = base(); r.energy |= RK_ENERGY_VOLLEY; expect("Minion's volley", r, RANK_NONE, "SECRET ENERGY ATTACKS", 0);
     r = base(); r.energy |= RK_ENERGY_NAPALM; expect("napalm energy", r, RANK_NONE, "SECRET ENERGY ATTACKS", 0);
+    r = base(); r.energy |= RK_ENERGY_TRADE; expect("weapons for health", r, RANK_NONE, "WEAPONS FOR HEALTH", 0);
     r = base(); r.weapons &= ~4; expect("a weapon pickup off", r, RANK_NONE, "WEAPON PICKUPS OFF", 0);
     r = base(); r.ammo[0] = 3; expect("more ammo", r, RANK_NONE, "CUSTOM AMMO", 0);
     r = base(); r.infinite = 1; expect("infinite", r, RANK_NONE, "CUSTOM WEAPONS", 0);
