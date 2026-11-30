@@ -719,7 +719,7 @@ static void set_edit_player(int a, int v) { (void)a; edit_player = v; rebuild_pa
 
 /* the button names a player sees: 1 PlayStation, 2 Xbox (auto: as connected) */
 static const char *const pad_type_values[] = {"AUTO", "PLAYSTATION", "XBOX"};
-static const char *const menu_hints_values[3] = {"AUTO", "CONTROLLER", "KEYBOARD"};
+static const char *const menu_hints_values[2] = {"CONTROLLER", "KEYBOARD"};
 static int get_menu_hints(int a) { (void)a; return bind_menu_hints(); }
 static void set_menu_hints(int a, int v) { (void)a; bind_set_menu_hints(v); changed |= SAVE_CONTROLS; }
 static int get_pad_type(int a) { return bind_pad_type(a); }
@@ -731,15 +731,10 @@ static int pad_kind(int player)
     return t ? t : 1;
 }
 static int glyph_kind = 1; /* for the page being drawn */
-/* the hint bars' buttons (kantlivelong's issue #78: the keyboard's keys when it is the keyboard): the controller's kind,
- * or 3 the keyboard's (Controls > Menu hints: Keyboard, or Auto after a key was the last press in the menus) */
+/* the hint bars' buttons (kantlivelong's issue #78): the controller's kind, or 3 the keyboard's keys (Controls > Menu
+ * hints: Keyboard) */
 static int legend_kind = 1;
-static int menu_legend_kind(void)
-{
-    int input_menu_keyboard_last(void); /* runtime/input.c */
-    int h = bind_menu_hints();
-    return h == 2 || (h == 0 && input_menu_keyboard_last()) ? 3 : glyph_kind;
-}
+static int menu_legend_kind(void) { return bind_menu_hints() == 1 ? 3 : glyph_kind; }
 /* a face button's key in the menus (runtime/input.c's menu keys): X Cross, C Circle, Z Square, Triangle the key of the
  * battle's action on Triangle (Left Ctrl by default) */
 static const char *menu_key_name(int button)
@@ -5557,8 +5552,8 @@ static void build(PageId page)
         add_choice("Controller type", "The button names shown. Auto follows the connected controller.",
                    get_pad_type, set_pad_type, p, pad_type_values, 3)->small = 1;
         if (p == 0) /* (the menus are player 1's; kantlivelong's issue #78) */
-            add_choice("Menu hints", "The buttons the menus' hints show. Auto: the keyboard's keys after you press a key, "
-                       "the controller's after a button.", get_menu_hints, set_menu_hints, 0, menu_hints_values, 3)->small = 1;
+            add_choice("Menu hints", "The buttons the menus' hints show: the controller's, or the keyboard's keys.",
+                       get_menu_hints, set_menu_hints, 0, menu_hints_values, 2)->small = 1;
         add_choice("Analog steering", "The stick turns as far as it is tilted. Off: any tilt turns fully, as the D-pad.",
                    get_analog_steer, set_analog_steer, p, onoff_values, 2)->small = 1;
         add_choice("Analog throttle", "The car goes as fast as accelerate or reverse is pressed, on a trigger or a stick. "
