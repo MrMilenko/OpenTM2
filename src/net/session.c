@@ -68,6 +68,9 @@ typedef struct {
     uint32_t kick_ms;              /* (host) removed then (gone a moment later, once told) */
     uint32_t load_ms;              /* (host) no input of its own yet (loading the match) since then (0: in, or not looked) */
     int played;                    /* it runs the match's steps (its step moved on) */
+    int caught;                    /* (host) played and caught up with the host's step once (or played a while): its
+                                    * steps are decided for it (host_fill) only from then */
+    uint32_t played_ms;            /* (host) when played was set */
     int32_t first_now;             /* its first step said above 0 (0: none yet) */
     uint8_t *app;                  /* an app message arriving (R_APP pieces, in order) */
     int app_got;
@@ -501,6 +504,7 @@ static void handle_rel(Session *s, int from, const uint8_t *m, int len, uint32_t
         p->slots = given;
         p->heard_ms = (asked || watch) && s->lockstep ? 0 : now_ms; /* (a machine coming back loads the match: timed once heard) */
         p->played = 0; /* (in once its own steps run: SES_LOAD_MS) */
+        p->caught = 0;
         p->first_now = 0;
         p->load_ms = 0;
         for (int i = 0; i < RB_MAX_SLOTS; i++) p->known[i] = -1;
@@ -696,7 +700,7 @@ void ses_receive(Session *s, int from, const void *data, int len, uint32_t now_m
         if (!p->played) { /* (in once its own steps run: its step 2 past the first it said (a joiner's: the host's state's),
                            * not the state's step alone (a game stopped after its load still takes the state)) */
             if (p->now > 0 && !p->first_now) p->first_now = p->now;
-            else if (p->first_now && p->now >= p->first_now + 2) p->played = 1;
+            else if (p->first_now && p->now >= p->first_now + 2) p->played = 1, p->played_ms = now_ms ? now_ms : 1;
         }
         int32_t has = RB_NEVER; /* (from the host: its inputs of this machine's own slots, with every decision of them here) */
         uint32_t own = ses_local_slots(s);
@@ -809,7 +813,13 @@ static void host_fill(Session *s, uint32_t now_ms)
             if (n != s->node && s->peer[n].present && ((s->peer[n].slots >> i) & 1)) owner = n;
         int32_t t = rb_known_through(s->rb, i);
         /* (a machine still coming in, its first steps not run yet: waited for, as before; not late) */
-        if (((mine >> i) & 1) || owner < 0 || !s->peer[owner].played || a == RB_NEVER || now < a || now >= b || now - t <= w) {
+        /* (a match's start: a machine coming in plays its first steps fast to reach the host's (and ran some of its own
+         * before the host's state came); those are waited for, never decided for it (a test at 210 ms: 10-14 of the
+         * joiners' first steps were, its inputs of the steps it ran before the state looking in time). Caught: 2 s
+         * after its steps began (a machine later than that is decided for, as before)) */
+        if (owner >= 0 && s->peer[owner].played && !s->peer[owner].caught && now_ms - s->peer[owner].played_ms > 2000)
+            s->peer[owner].caught = 1;
+        if (((mine >> i) & 1) || owner < 0 || !s->peer[owner].caught || a == RB_NEVER || now < a || now >= b || now - t <= w) {
             s->fill_since[i] = 0; /* (not held on it) */
             continue;
         }
@@ -1300,5 +1310,7 @@ void ses_send_base(Session *s, const uint8_t *base, int len) /* (a machine) to t
 void ses_push_state(Session *s, int to, uint32_t now_ms)
 {
     if (s->host != s->node || to < 0 || to >= SES_MAX_NODES || to == s->node || !s->peer[to].present) return;
+    s->peer[to].caught = 0; /* (a battle's start, a tournament's next level too: its first steps waited for a while, host_fill) */
+    s->peer[to].played_ms = now_ms ? now_ms : 1;
     send_state(s, to, now_ms);
 }
