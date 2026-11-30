@@ -127,6 +127,9 @@ typedef struct {
     int online;      /* made hosting a server: loads only there, with the same players */
     char who[PROFILE_SAVE_PLAYERS][32];
     unsigned char ids[PROFILE_SAVE_PLAYERS][8];
+    /* each player's mod car (a skin, or a mod character): its mod's uid, "" the plain car (Dreaming Oni's 2026-11-29: a
+     * reloaded run came back on the plain car). Not in the save's check: a look only, and older saves load as before */
+    char skin[PROFILE_SAVE_PLAYERS][40];
 } ProfileSave;
 const ProfileSave *profile_tournament_save(int slot);
 void profile_set_tournament_save(int slot, int level, int players, const int *cars, int difficulty);
@@ -134,6 +137,7 @@ void profile_set_tournament_save(int slot, int level, int players, const int *ca
 void profile_set_tournament_save_who(int slot, int level, int players, const int *cars, int difficulty, int online,
                                      const char (*who)[32], const unsigned char (*ids)[8]);
 void profile_clear_tournament_save(int slot);
+void profile_set_tournament_save_skins(int slot, const char (*skins)[40]); /* (after the save: each player's mod car's uid) */
 void profile_preview_save(int slot, int level, int players, const int *cars, int difficulty); /* tests */
 
 /* Player 2 (split-screen sign-in): a profile's name, portrait and controls
