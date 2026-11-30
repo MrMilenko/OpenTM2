@@ -340,20 +340,32 @@ static void apply(const Poses *a, const Poses *b, double t)
     for (int i = 0; i < (int)fx_sprites_n(); i++) {
         const FxPos *p = &ea->spr[i], *q = &eb->spr[i];
         if (!p->alive || !q->alive || q->follow) continue; /* (a follower sits on its car: drawn where its car is) */
+        /* still the newer step's sprite (b is taken at its renderScene; nothing moves a sprite after it but its slot made
+         * anew, in the world's update): a wreck's smoke puff started over in a slot (frame 0, at the wreck's foot, behind
+         * an ice ledge) was put at the older puff's blended place, high up, its dark first frame over the sea: Jean
+         * Alter's black and grey clouds in Antarctica, 2026-11-29. A new one: where it is */
+        uint32_t r = FX_SPRITES + 48u * (uint32_t)i;
+        if ((int32_t)mem_r32(&M.cpu, r + 20) != q->pos[0] || (int32_t)mem_r32(&M.cpu, r + 24) != q->pos[1] ||
+            (int32_t)mem_r32(&M.cpu, r + 28) != q->pos[2])
+            continue;
         double d = 0;
         for (int k = 0; k < 3; k++) d += ((double)q->pos[k] - p->pos[k]) * ((double)q->pos[k] - p->pos[k]);
         if (d > 300.0 * 300.0) continue;
         for (int k = 0; k < 3; k++)
-            mem_w32(&M.cpu, FX_SPRITES + 48u * (uint32_t)i + 20 + 4u * (uint32_t)k, (uint32_t)(int32_t)lround(p->pos[k] + (q->pos[k] - (double)p->pos[k]) * t));
+            mem_w32(&M.cpu, r + 20 + 4u * (uint32_t)k, (uint32_t)(int32_t)lround(p->pos[k] + (q->pos[k] - (double)p->pos[k]) * t));
     }
     for (int i = 0; i < 20; i++) {
         const FxPos *p = &ea->imp[i], *q = &eb->imp[i];
         if (!p->alive || !q->alive) continue;
+        uint32_t r = FX_IMPACTS + 36u * (uint32_t)i;
+        if ((int32_t)mem_r32(&M.cpu, r) != q->pos[0] || (int32_t)mem_r32(&M.cpu, r + 4) != q->pos[1] ||
+            (int32_t)mem_r32(&M.cpu, r + 8) != q->pos[2])
+            continue; /* (as the sprites: its slot made anew since) */
         double d = 0;
         for (int k = 0; k < 3; k++) d += ((double)q->pos[k] - p->pos[k]) * ((double)q->pos[k] - p->pos[k]);
         if (d > 300.0 * 300.0) continue;
         for (int k = 0; k < 3; k++)
-            mem_w32(&M.cpu, FX_IMPACTS + 36u * (uint32_t)i + 4u * (uint32_t)k, (uint32_t)(int32_t)lround(p->pos[k] + (q->pos[k] - (double)p->pos[k]) * t));
+            mem_w32(&M.cpu, r + 4u * (uint32_t)k, (uint32_t)(int32_t)lround(p->pos[k] + (q->pos[k] - (double)p->pos[k]) * t));
     }
     /* the bullets: a step's frame draws its streaks before their move (prev -> pos of the step before), so between the
      * two steps' frames the streak slides along the older step's own move: head = lerp(prev, pos), the same length */
