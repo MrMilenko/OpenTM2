@@ -5016,10 +5016,13 @@ static void build(PageId page)
         static char rp_watch_desc[300];
         const ReplayInfo *ri = rp_sel >= 0 && rp_sel < rp_n ? &rp_list[rp_sel] : NULL;
         if (!ri) break;
-        snprintf(rp_watch_desc, sizeof rp_watch_desc, ri->same_version ? "Play it again from its start (beta)."
+        if (ri->missing[0])
+            snprintf(rp_watch_desc, sizeof rp_watch_desc, "It needs the mod %s (the version it was recorded with): add it to "
+                     "your mods folder to watch it.", ri->missing);
+        else snprintf(rp_watch_desc, sizeof rp_watch_desc, ri->same_version ? "Play it again from its start (beta)."
                  : "Recorded with %s: a replay plays only with the version that made it. Get %s from GitHub's releases.",
                  ri->version, ri->version);
-        add_page("Watch", ri->same_version ? PAGE_ACTION : PAGE_NONE, rp_watch_desc);
+        add_page("Watch", ri->same_version && !ri->missing[0] ? PAGE_ACTION : PAGE_NONE, rp_watch_desc);
         rows[row_count - 1].act = ACT_RP_WATCH;
         add_page("Rename", PAGE_ACTION, "Give it a name. A renamed replay is kept: it is never overwritten.");
         rows[row_count - 1].act = ACT_RP_RENAME;

@@ -8,6 +8,7 @@ typedef struct {
     char type[40];       /* its first battle's game type */
     char result[64];     /* its last battle's result line */
     int arena;           /* its first battle's arena (the game's level number) */
+    char missing[64];    /* a mod it was recorded with that is not here (that version), else empty */
     int battles, online, named, same_version;
     long bytes;
 } ReplayInfo;

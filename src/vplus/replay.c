@@ -143,9 +143,17 @@ static void header(void)
     w += snprintf(w, (size_t)(end - w), "format = 1\nversion = %s\ndate = %04d-%02d-%02d %02d:%02d\nonline = %d\n",
                   update_current(), tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, netplay_in_match());
     for (int i = 0; i < VP_COUNT && w < end - 64; i++) w += snprintf(w, (size_t)(end - w), "vp %s = %d\n", vp_changes[i].key, vp_value((VpChangeId)i));
+    /* the mods: the mod cars in their table's order (the cars' numbers in the keyframe are 0x20 + their place), then the
+     * other mods on (arenas); playback puts this list in force as a server's (mods_online_set) */
+    int mod_cars_count(void), mod_car_mod(int number); /* vplus/mod_cars.c */
+    for (int k = 0; k < mod_cars_count() && w < end - 96; k++) {
+        const Mod *m = mods_get(mod_car_mod(0x20 + k));
+        if (m) w += snprintf(w, (size_t)(end - w), "mod = %s %016llx %s\n", m->uid, m->fingerprint, m->name);
+    }
     for (int i = 0; i < mods_count() && w < end - 96; i++) {
         const Mod *m = mods_get(i);
-        if (mod_on(m)) w += snprintf(w, (size_t)(end - w), "mod = %s %016llx %s\n", m->uid, m->fingerprint, m->name);
+        if (mod_on(m) && m->kind != MOD_SKIN && m->kind != MOD_CHARACTER)
+            w += snprintf(w, (size_t)(end - w), "mod = %s %016llx %s\n", m->uid, m->fingerprint, m->name);
     }
     chunk_text('H', t);
 }
@@ -309,6 +317,9 @@ static struct {
     uint64_t checked;
     int online;           /* recorded online: the online rules while it plays (vp_online_rules) */
     char path[900];       /* its file (RESTART: again) */
+    char mod_uid[MODS_MAX][40], mod_name[MODS_MAX][64]; /* the mods it was recorded with, in order */
+    unsigned long long mod_fp[MODS_MAX];
+    int mods;
     MatchSetup match;     /* the battle's rules and game type (as the port ran it) */
     GameType type;
     int have_match, have_type, players; /* players: on the recording PC */
@@ -325,7 +336,14 @@ static void play_header(const char *t, size_t n)
         i++;
         char key[96];
         int v;
+        char uid[40], name[64] = "";
+        unsigned long long fp;
         if (sscanf(line, "online = %d", &v) == 1) P.online = v;
+        else if (P.mods < MODS_MAX && sscanf(line, "mod = %39s %llx %63[^\n]", uid, &fp, name) >= 2) {
+            snprintf(P.mod_uid[P.mods], 40, "%s", uid);
+            snprintf(P.mod_name[P.mods], 64, "%s", name);
+            P.mod_fp[P.mods++] = fp;
+        }
         else if (sscanf(line, "vp %95s = %d", key, &v) == 2)
             for (int j = 0; j < VP_COUNT; j++)
                 if (!strcmp(vp_changes[j].key, key)) { P.vp[j] = v; P.vp_had[j] = 1; }
@@ -491,6 +509,13 @@ uint32_t replay_launch(int *players)
 {
     play_check();
     if (!P.on || !P.have_match || !P.have_type) return 0;
+    for (int i = 0; i < P.mods; i++)
+        if (mods_find(P.mod_uid[i], P.mod_fp[i]) < 0) {
+            fprintf(stderr, "replay: it needs the mod %s (that version), not here\n", P.mod_name[i][0] ? P.mod_name[i] : P.mod_uid[i]);
+            P.on = 0;
+            return 0;
+        }
+    mods_online_set((const char (*)[40])P.mod_uid, P.mod_fp, P.mods); /* (exactly its mods, in its order) */
     int net_state_whole_peek(const uint8_t *in, size_t len, uint32_t addr, void *out, size_t n); /* net/game_tm2.c */
     uint8_t buf[96];
     struct { const char *sym; uint32_t addr, n; } part[] = {
@@ -519,6 +544,7 @@ void replay_stop(void)
     play_report();
     battle_match_override(NULL);
     battle_type_override(NULL);
+    mods_online_set(NULL, NULL, 0); /* (the player's own mods again) */
     P.on = 0;
     int replay_pending(void);
     if (replay_pending()) { /* (RESTART: the file read again at the title) */
@@ -555,6 +581,12 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
             b[n] = 0;
             const char *t = (const char *)b, *v;
             if (tag == 'H') {
+                for (const char *q = strstr(t, "mod = "); q && !o->missing[0]; q = strstr(q + 6, "mod = ")) {
+                    char uid[40], name[64] = "";
+                    unsigned long long fp;
+                    if (sscanf(q, "mod = %39s %llx %63[^\n]", uid, &fp, name) >= 2 && mods_find(uid, fp) < 0)
+                        snprintf(o->missing, sizeof o->missing, "%s", name[0] ? name : uid);
+                }
                 if ((v = strstr(t, "version = "))) sscanf(v + 10, "%15s", o->version);
                 if ((v = strstr(t, "date = "))) sscanf(v + 7, "%23[^\n]", o->date);
                 if ((v = strstr(t, "online = "))) o->online = atoi(v + 9);
