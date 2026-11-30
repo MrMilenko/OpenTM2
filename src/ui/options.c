@@ -4998,12 +4998,7 @@ static void build(PageId page)
         static char rp_label[RP_MAX][64], rp_text[RP_MAX][40], rp_desc[RP_MAX][300];
         for (int i = 0; i < rp_n; i++) {
             const ReplayInfo *ri = &rp_list[i];
-            int yy, mo, dd, hh, mi;
-            static const char *const months[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-            if (!ri->named && sscanf(ri->date, "%d-%d-%d %d:%d", &yy, &mo, &dd, &hh, &mi) == 5 && mo >= 1 && mo <= 12)
-                snprintf(rp_label[i], sizeof rp_label[i], "%s %d, %d, %d:%02d %s", months[mo - 1], dd, yy, hh % 12 ? hh % 12 : 12, mi,
-                         hh < 12 ? "AM" : "PM"); /* (the American way: Nov 30, 2026, 3:32 PM) */
-            else snprintf(rp_label[i], sizeof rp_label[i], "%s", ri->named ? ri->name : ri->date);
+            snprintf(rp_label[i], sizeof rp_label[i], "%s", ri->named ? ri->name : ri->date); /* (2026-11-30 15:32: the user's) */
             snprintf(rp_text[i], sizeof rp_text[i], "%s", ri->arena >= 0 && ri->arena < 13 ? tournament_arenas[ri->arena] : "");
             snprintf(rp_desc[i], sizeof rp_desc[i], "%s%s%s, %d battle%s%s%s. %s, version %s%s",
                      ri->type[0] ? ri->type : "A match", ri->online ? " online" : "", "", ri->battles, ri->battles == 1 ? "" : "s",
