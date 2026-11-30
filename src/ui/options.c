@@ -13348,6 +13348,7 @@ void ui_ScreenWait(CPU *c)
 }
 
 static int carsel_in; /* the game's car select runs (ui_PadWait) */
+int ui_play_players(void) { return play_players; } /* (vplus/replay.c: the players on this PC) */
 void ui_CarSelect(CPU *c)
 {
     start_once();

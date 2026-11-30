@@ -25,6 +25,7 @@
 #include "mods/mods.h"
 #include "vplus.h"
 #include "miniz.h"
+#include "profile/battle.h"
 
 size_t net_state_whole(uint8_t **out);              /* net/game_tm2.c */
 int netplay_in_match(void);
@@ -210,8 +211,12 @@ void replay_battle_frame(uint64_t frame)
         if (frame == 0) { /* a battle's start */
             flush_block();
             char b[256];
-            snprintf(b, sizeof b, "battle = %d\narena = %d\n", R.battles, mem_r8(&M.cpu, GA(0x8016475Cu) + 24));
+            int ui_play_players(void);
+            snprintf(b, sizeof b, "battle = %d\narena = %d\nplayers here = %d\n", R.battles, mem_r8(&M.cpu, GA(0x8016475Cu) + 24),
+                     ui_play_players());
             chunk_text('B', b);
+            chunk('M', battle_match(), sizeof(MatchSetup)); /* (the match's rules and game type, as the port ran it: online, the host's) */
+            chunk('T', battle_match_type(), sizeof(GameType));
             R.battles++;
         }
         keyframe(frame);
