@@ -16450,7 +16450,7 @@ void ui_AiSelect(CPU *c)
     if (survival_on) { /* random distinct regular cars (and characters), Minion (or Dark Tooth) the last (round 10) */
         int n = mem_r8(&M.cpu, S + 5), used[BATTLE_DRIVERS + 1] = {0}, used_mod[128] = {0};
         for (int h = 0; h < mem_r8(&M.cpu, S + 4) && h < 2; h++) used[mem_r8(&M.cpu, S + 8 + (uint32_t)h) % (BATTLE_DRIVERS + 1)] = 1;
-        for (int h = 2; h < four_humans(); h++) used[four_car_of(h) % (BATTLE_DRIVERS + 1)] = 1; /* players 3-4 */
+        for (int h = 2; h < four_humans(); h++) if (four_car_of(h) >= 0) used[four_car_of(h) % (BATTLE_DRIVERS + 1)] = 1; /* players 3-16 (a car still -1: none; -1 % 15 wrote before the array: 16 players online crashed, the event tests 2026-11-30) */
         for (int i = 0; i < n; i++) {
             int car = survival_boss_on ? 14 : 13; /* (Dark Tooth loaded last: SURVIVAL.md 4.2) */
             if (i < n - 1) {
@@ -16481,7 +16481,7 @@ void ui_AiSelect(CPU *c)
                  vp_jugg_car_swap() && !trun.on;
     if (jforce && n > 1 && n >= cars_ai_max()) n--;
     for (int h = 0; h < humans; h++) used[mem_r8(&M.cpu, S + 8 + h) % (BATTLE_DRIVERS + 1)] = 1;
-    for (int h = 2; h < four_humans(); h++) used[four_car_of(h) % (BATTLE_DRIVERS + 1)] = 1; /* players 3-4 */
+    for (int h = 2; h < four_humans(); h++) if (four_car_of(h) >= 0) used[four_car_of(h) % (BATTLE_DRIVERS + 1)] = 1; /* players 3-16 (a car still -1: none; -1 % 15 wrote before the array: 16 players online crashed, the event tests 2026-11-30) */
     /* (a player drives Dark Tooth: online none of the computer cars may; offline the picked ones still come, each his
      * own key and head beside the player's, DARK_TOOTH_PLAYER.md 5; Random never adds him beside the player's) */
     int human_dt = used[TOUR_DARK_TOOTH];
