@@ -1138,8 +1138,13 @@ static void set_mic(int a, int v)
 }
 static int get_mic_gate(int a) { (void)a; return settings_game.mic_gate; }
 static void set_mic_gate(int a, int v) { (void)a; settings_game.mic_gate = v < 1 ? 1 : v; changed |= SAVE_AUDIO; }
+static const char *const voice_volume_values[21] = {"0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%",
+                                                    "100%", "110%", "120%", "130%", "140%", "150%", "160%", "170%", "180%",
+                                                    "190%", "200%"};
 static int get_voice_volume(int a) { (void)a; return settings_game.voice_volume / 10; }
 static void set_voice_volume(int a, int v) { (void)a; settings_game.voice_volume = v * 10; changed |= SAVE_AUDIO; }
+static int get_mic_auto(int a) { (void)a; return settings_game.mic_auto_level != 0; }
+static void set_mic_auto(int a, int v) { (void)a; settings_game.mic_auto_level = v != 0; changed |= SAVE_AUDIO; }
 static int mic_testing; /* the Audio page's Mic test row is highlighted: the microphone is read */
 static int get_mic_level(int a) { (void)a; return mic_testing ? (int)(voice_io_mic_level() * MIC_TEST_STEPS + 0.5f) : 0; }
 static int get_menu_sounds(int a) { (void)a; return settings_game.menu_sounds; }
@@ -5466,7 +5471,10 @@ static void build(PageId page)
         add_choice("Mic gate", settings_game.voice_mode == 0 ? "Only for open mic: set Talk to Open mic to change it. How loud your voice must be to send." :
                    "Open mic: the microphone gate, how loud your voice must be to send (higher: louder). The mic test marks it.",
                    get_mic_gate, set_mic_gate, 0, NULL, 11)->locked = settings_game.voice_mode == 0;
-        add_choice("Voice volume", "The other players' voices.", get_voice_volume, set_voice_volume, 0, NULL, 11);
+        add_choice("Voice volume", "The other players' voices. 100% is as they come; over it boosts quiet voices, with a soft "
+                   "limit so they do not crackle.", get_voice_volume, set_voice_volume, 0, voice_volume_values, 21);
+        add_choice("Mic auto level", "On: your voice is sent at an even loudness, a quiet microphone raised and a loud one "
+                   "lowered, so others hear you clearly.", get_mic_auto, set_mic_auto, 0, onoff_values, 2);
         add_choice("Mic test", "Highlighted, it listens: speak, the bar shows what the microphone hears (the white mark: where open mic sends).",
                    get_mic_level, set_none, 0, NULL, MIC_TEST_STEPS + 1)->meter = 1;
         break;

@@ -32,6 +32,47 @@ static Lobby *bound;               /* the lobby whose voice comes here */
 
 static const SDL_AudioSpec SPEC = {SDL_AUDIO_S16, 1, VOICE_RATE};
 
+/* a soft limit: the same up to half of full scale, then bent smoothly toward full scale, never past it (a boosted voice
+ * does not crackle at its peaks) */
+static float soft_limit(float x)
+{
+    float a = fabsf(x);
+    if (a <= 0.5f) return x;
+    float y = 0.5f + 0.5f * tanhf((a - 0.5f) / 0.5f);
+    return x < 0 ? -y : y;
+}
+/* Auto mic level (Audio > Mic auto level, on by default; darkside's 2026-11-29: other players' voices quiet even at the
+ * full voice volume, each microphone sending at its own level). A frame being sent is brought toward a speaking loudness
+ * of -20 dBFS (its RMS): the gain at most 8 times (+18 dB), at least a quarter. It comes down fast (a shout is not boosted
+ * into clipping) and goes up slowly (no pumping between words); a frame under -50 dBFS (silence, the room) does not move
+ * it. The soft limit keeps the peaks under full scale. */
+static float mic_gain = 1.0f;
+static void auto_level(int16_t *pcm)
+{
+    double sum = 0;
+    for (int i = 0; i < VOICE_FRAME; i++) sum += (double)pcm[i] * pcm[i];
+    float rms = (float)(sqrt(sum / VOICE_FRAME) / 32768.0);
+    if (rms > 0.00316f) { /* (-50 dBFS) */
+        float want = 0.1f / rms;
+        want = want < 0.25f ? 0.25f : want > 8.0f ? 8.0f : want;
+        mic_gain += (want - mic_gain) * (want < mic_gain ? 0.5f : 0.05f);
+    }
+    for (int i = 0; i < VOICE_FRAME; i++) pcm[i] = (int16_t)lrintf(soft_limit(pcm[i] / 32768.0f * mic_gain) * 32767.0f);
+}
+float voice_io_test_auto_level(float in_rms, int frames) /* (tests: a sine at that loudness, its loudness out after the frames) */
+{
+    int16_t pcm[VOICE_FRAME];
+    mic_gain = 1.0f;
+    double sum = 0;
+    for (int f = 0; f < frames; f++) {
+        for (int i = 0; i < VOICE_FRAME; i++) pcm[i] = (int16_t)lrintf(sinf((float)(f * VOICE_FRAME + i) * 0.0785f) * in_rms * 1.41421f * 32767.0f);
+        auto_level(pcm);
+        sum = 0;
+        for (int i = 0; i < VOICE_FRAME; i++) sum += (double)pcm[i] * pcm[i];
+    }
+    return (float)(sqrt(sum / VOICE_FRAME) / 32768.0);
+}
+
 static void on_voice(void *ctx, int speaker, uint16_t s, const uint8_t *data, int len)
 {
     (void)ctx;
@@ -110,6 +151,7 @@ void voice_io_frame(Lobby *l, int push_to_talk, unsigned muted_machines)
         if (level >= voice_io_open_threshold()) loud_ms = now ? now : 1;
         int send = in && (open_mic ? loud_ms && now - loud_ms < OPEN_HOLD_MS : push_to_talk);
         if (!send) continue;
+        if (settings_game.mic_auto_level) auto_level(pcm);
         int n = voice_encode(enc, pcm, pkt, (int)sizeof pkt);
         if (n > 0) lobby_voice_send(l, seq++, pkt, n);
     }
@@ -123,9 +165,13 @@ void voice_io_frame(Lobby *l, int push_to_talk, unsigned muted_machines)
             if (spk[n].out) SDL_ResumeAudioStreamDevice(spk[n].out);
         }
         if (!spk[n].out) continue;
-        SDL_SetAudioStreamGain(spk[n].out, (float)settings_game.voice_volume / 100.f);
-        while (SDL_GetAudioStreamQueued(spk[n].out) < 3 * (int)sizeof pcm && voice_dec_pull(spk[n].dec, pcm))
+        float g = (float)settings_game.voice_volume / 100.f; /* (over 1: boosted here, through the soft limit) */
+        SDL_SetAudioStreamGain(spk[n].out, g < 1 ? g : 1);
+        while (SDL_GetAudioStreamQueued(spk[n].out) < 3 * (int)sizeof pcm && voice_dec_pull(spk[n].dec, pcm)) {
+            if (g > 1)
+                for (int i = 0; i < VOICE_FRAME; i++) pcm[i] = (int16_t)lrintf(soft_limit(pcm[i] / 32768.0f * g) * 32767.0f);
             SDL_PutAudioStreamData(spk[n].out, pcm, (int)sizeof pcm);
+        }
     }
 }
 

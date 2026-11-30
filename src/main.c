@@ -12,6 +12,7 @@
  * --tape-vblank gives one per VBlank instead (for screens like the pause
  * menu, which poll the pads without reaching a frame boundary).
  * --frame-log writes VBlanks and game ticks per frame boundary. */
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -688,6 +689,14 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--test-mod-sound") && i + 2 < argc) { /* tests: a character's sounds through the SPU */
             int mod_sound_selftest(const char *folder, const char *out);
             return mod_sound_selftest(argv[i + 1], argv[i + 2]);
+        }
+        else if (!strcmp(argv[i], "--test-mic-level")) { /* tests: Mic auto level on a quiet, a normal and a loud voice */
+            float voice_io_test_auto_level(float in_rms, int frames);
+            static const float in[4] = {0.005f, 0.02f, 0.1f, 0.4f};
+            for (int k = 0; k < 4; k++)
+                printf("mic level: in %.1f dBFS, out after 1 s %.1f dBFS, after 3 s %.1f dBFS\n", 20 * log10f(in[k]),
+                       20 * log10f(voice_io_test_auto_level(in[k], 50)), 20 * log10f(voice_io_test_auto_level(in[k], 150)));
+            return 0;
         }
         else if (!strcmp(argv[i], "--test-mod-download") && i + 2 < argc) { /* tests: a mod received as from a server */
             int mod_files_selftest(const char *mod_dir, const char *game_folder);

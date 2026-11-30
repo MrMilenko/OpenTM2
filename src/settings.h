@@ -92,9 +92,10 @@ typedef struct {
     int menu_sounds;    /* the port's menus play the game's cursor and select sounds */
     int level_songs;    /* custom music files brought to the game's own music's loudness */
     int voice_mode;     /* online voice chat: 0 push to talk (Controls), 1 open mic (sends while you speak) */
-    int voice_volume;   /* the other players' voices, 0-100 */
+    int voice_volume;   /* the other players' voices, 0-200 (100: as they come; over it boosted, a soft limit) */
     int mic_gate;       /* open mic: the microphone gate, 1-10: how loud a voice must be to send (1 the quietest) */
     char mic[128];      /* the microphone's name ("": the system's default) */
+    int mic_auto_level; /* your voice sent at an even loudness (a quiet microphone raised, a loud one lowered) */
 } GameSettings;
 extern GameSettings settings_game;
 /* [network] masters: the master servers, "host:port, host:port"; the ini's empty: the game's own list, this (the main

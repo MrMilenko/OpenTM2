@@ -287,7 +287,7 @@ static void hud_lines(FILE *f)
 
 /* ---- [gameplay], [controls], [audio]: the game's own options ---- */
 
-GameSettings settings_game = {1, 1, {0, 0}, 100, 100, 1, 1, 0, 100, 6, ""};
+GameSettings settings_game = {1, 1, {0, 0}, 100, 100, 1, 1, 0, 100, 6, "", 1};
 
 static const char *const difficulty_names[] = {"easy", "medium", "hard"};
 static const char *const keypad_names[] = {"standard", "run_n_gun", "control_freak", "deadly_force"};
@@ -377,7 +377,12 @@ static void audio_key(const char *key, const char *val)
     if (!strcmp(key, "menu_sounds")) settings_game.menu_sounds = strcmp(val, "off") != 0;
     if (!strcmp(key, "level_songs")) settings_game.level_songs = strcmp(val, "off") != 0;
     if (!strcmp(key, "voice_mode")) settings_game.voice_mode = !strcmp(val, "open_mic");
-    if (!strcmp(key, "voice_volume")) settings_game.voice_volume = percent(val, settings_game.voice_volume);
+    if (!strcmp(key, "voice_volume")) { /* (up to 200: louder than they come, darkside's 2026-11-29) */
+        char *end;
+        long n = strtol(val, &end, 10);
+        if (end != val) settings_game.voice_volume = n < 0 ? 0 : n > 200 ? 200 : (int)n;
+    }
+    if (!strcmp(key, "mic_auto_level")) settings_game.mic_auto_level = strcmp(val, "off") != 0;
     if (!strcmp(key, "mic_gate") || !strcmp(key, "mic_sensitivity")) { /* (the sensitivity of before: the other way round) */
         int v = atoi(val);
         v = v < 1 ? 1 : v > 10 ? 10 : v;
@@ -395,11 +400,11 @@ static void audio_write(FILE *f)
     fprintf(f, "; level_songs: your music files brought to about the loudness of the game's own music, on or off\n");
     fprintf(f, "level_songs = %s\n", settings_game.level_songs ? "on" : "off");
     fprintf(f, "; online voice chat: voice_mode push_to_talk (its key and button in [controls]) or open_mic; voice_volume\n"
-               "; 0 to 100 (the others' voices); mic_gate 1 to 10 (open mic: how loud a voice must be to send; 1 the quietest);\n"
-               "; microphone: default or its name\n");
-    fprintf(f, "voice_mode = %s\nvoice_volume = %d\nmic_gate = %d\nmicrophone = %s\n",
+               "; 0 to 200 (the others' voices; 100 as they come); mic_gate 1 to 10 (open mic: how loud a voice must be to send;\n"
+               "; 1 the quietest); microphone: default or its name; mic_auto_level: on (your voice sent at an even loudness) or off\n");
+    fprintf(f, "voice_mode = %s\nvoice_volume = %d\nmic_gate = %d\nmicrophone = %s\nmic_auto_level = %s\n",
             settings_game.voice_mode ? "open_mic" : "push_to_talk", settings_game.voice_volume, settings_game.mic_gate,
-            settings_game.mic[0] ? settings_game.mic : "default");
+            settings_game.mic[0] ? settings_game.mic : "default", settings_game.mic_auto_level ? "on" : "off");
 }
 
 /* ---- the file ---- */
