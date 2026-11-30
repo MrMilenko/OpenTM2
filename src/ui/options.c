@@ -13347,6 +13347,7 @@ void ui_ScreenWait(CPU *c)
     carsel_info_frames = 0;
 }
 
+static int carsel_in; /* the game's car select runs (ui_PadWait) */
 void ui_CarSelect(CPU *c)
 {
     start_once();
@@ -13366,7 +13367,9 @@ void ui_CarSelect(CPU *c)
     if (on && humans == 2 && (vp_on(VP_CARSEL_MULTI) || tourney_pick || survival_pick)) { /* both at once, each with a car (3-4 players: always) */
         carsel_live_begin(vp_value(VP_CARSEL_MULTI) == 1, play_players);
     }
+    carsel_in = 1; /* (ui_PadWait: the wait after a pick) */
     F_801307EC_orig(c);
+    carsel_in = 0;
     if (carsel_live_on())
         fprintf(stderr, "car select (2 players, live): %s and %s, next %08x\n",
                 profile_character_name((int8_t)mem_r8(&M.cpu, GA(0x8016475Cu) + 8)),
@@ -15654,6 +15657,13 @@ static void duel_draw(int mode)
 void F_801290CC_orig(CPU *c);
 void ui_PadWait(CPU *c) /* padWaitConfirmOrTimeout(min, max) */
 {
+    if (carsel_in && !msg_on && c->r[4] == 30 && c->r[5] == 30) { /* car select, after a pick: the chosen face held 2 seconds
+        * (the game's own wait is half a second; on a PlayStation the globe's load from the disc kept the face up 3.1 s
+        * more, measured in DuckStation; loaded at once, the face flashed by: SG's 2026-11-30; 2 s, the user's) */
+        c->r[4] = c->r[5] = 120;
+        F_801290CC_orig(c);
+        return;
+    }
     uint32_t ra = c->r[31];
     if (!msg_inner && !msg_on && coop_duel_next() && bg_duel.px && ra >= GA(0x80136BB0u) && ra < GA(0x80136D98u)) {
         story_wait(duel_draw); /* the co-op win's screen: the duel's, as a story text */
