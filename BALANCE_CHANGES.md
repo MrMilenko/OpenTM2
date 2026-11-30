@@ -7,6 +7,14 @@ The newest update is at the top.
 
 ---
 
+## v1.1.3 (November 30, 2026)
+
+### General (V1.1.3)
+
+- **Shield when grabbed:** a car held by Mr. Slam's claw or caught in Twister's tornado can raise its shield. Before, both specials froze the car for about a second and its shield only came up now and then, once that freeze ran out. You're still lifted or spun, but the shield blocks the damage.
+
+---
+
 ## v1.1.0 (November 29, 2026)
 
 ### General (V1.1.0)
