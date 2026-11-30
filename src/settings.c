@@ -339,8 +339,10 @@ static void controls_write(FILE *f)
 
 char settings_masters[512]; /* (empty: the game's own list, MASTERS_DEFAULT) */
 int settings_mod_download_mb = 50;
+int settings_ping_assist = 1;
 static void network_key(const char *key, const char *val)
 {
+    if (!strcmp(key, "high_ping_assist")) settings_ping_assist = strcmp(val, "off") != 0;
     if (!strcmp(key, "masters")) snprintf(settings_masters, sizeof settings_masters, "%s", val);
     if (!strcmp(key, "mod_download_limit")) settings_mod_download_mb = !strcmp(val, "none") ? 0 : atoi(val) > 0 ? atoi(val) : 50;
 }
@@ -352,6 +354,8 @@ static void network_write(FILE *f)
     fprintf(f, "; mod_download_limit: joining a server, its mods are downloaded only up to this many MB (none: no limit)\n");
     if (settings_mod_download_mb > 0) fprintf(f, "mod_download_limit = %d\n", settings_mod_download_mb);
     else fprintf(f, "mod_download_limit = none\n");
+    fprintf(f, "; high_ping_assist: auto (a high ping to the host: your moves sent a little early, so they arrive in time) or off\n");
+    fprintf(f, "high_ping_assist = %s\n", settings_ping_assist ? "auto" : "off");
 }
 int settings_update_check = 1;
 char settings_update_url[512] = UPDATE_URL_DEFAULT;

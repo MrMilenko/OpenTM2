@@ -102,6 +102,7 @@ extern GameSettings settings_game;
  * backup) */
 #define MASTERS_DEFAULT "147.182.184.67:27522, opentm2-masterserver2.synology.me:27522"
 extern char settings_masters[512];
+extern int settings_ping_assist;    /* [network] high_ping_assist: auto 1, off 0 (net/game_tm2.c) */
 extern int settings_mod_download_mb; /* [network] mod_download_limit: the most a server's mods may download, MB (0: no limit) */
 /* [update]: the check at start (on / off) and where it asks: a GitHub Releases "latest" answer (runtime/update.h; the
  * releases' repository is the user's to make public) */

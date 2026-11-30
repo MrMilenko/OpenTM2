@@ -46,6 +46,7 @@ typedef struct {
     uint8_t spectate;   /* which of its players only watch (bit i: its player i): all of them, the machine in no match's
                          * start (no car); some (split screen), each one's car parked out from every round's start
                          * (LobbyStart.spec): no team, not on the scoreboard, never back (the user's 2026-11-25) */
+    uint8_t assist;     /* its High Ping Assist on (Options > Online): with a high ping, its ping shown blue */
 } LobbyMachine;
 /* every one of a machine's players spectating: the machine watches, in no match's start */
 static inline int lobby_machine_watches(const LobbyMachine *m)
@@ -114,6 +115,7 @@ void lobby_free(Lobby *l);
 /* each frame (menus, and while a match waits): the packets in (the match's to its handler), the lobby's out */
 void lobby_poll(Lobby *l, uint32_t now_ms);
 int lobby_status(const Lobby *l);
+void lobby_set_assist(Lobby *l, int on); /* this machine's High Ping Assist setting, told to the others */
 int lobby_node(const Lobby *l);          /* this machine's node (-1 before it is in) */
 int lobby_is_host(const Lobby *l);
 uint16_t lobby_port(const Lobby *l);       /* this machine's game port (its socket's) */

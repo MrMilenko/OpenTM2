@@ -122,6 +122,7 @@ static const TextColor SILVER = {{222, 230, 244}, {124, 136, 160}}; /* (its seco
 static const TextColor BRONZE = {{240, 178, 120}, {164, 92, 40}};  /* (its third) */
 static const TextColor CUSTOM = {{150, 214, 255}, {84, 150, 214}}; /* the player's own game types */
 static const TextColor BAD = {{255, 96, 86}, {200, 40, 32}}; /* (a slow connection's ping) */
+static const TextColor ASSIST_BLUE = {{120, 190, 255}, {48, 112, 236}}; /* (a high ping with High Ping Assist on: handled) */
 static const TextColor READY_GREEN = {{120, 255, 120}, {40, 180, 60}}; /* (the lobby: a player ready) */
 
 /* ---- the game's settings ---- */
@@ -1228,6 +1229,9 @@ static void set_mod_limit(int a, int v)
     settings_mod_download_mb = mod_limit_mb[v < 0 ? 0 : v >= MOD_LIMITS ? MOD_LIMITS - 1 : v];
     settings_save_section("network");
 }
+static const char *const assist_values[2] = {"OFF", "AUTO"};
+static int get_ping_assist(int a) { (void)a; return settings_ping_assist != 0; }
+static void set_ping_assist(int a, int v) { (void)a; settings_ping_assist = v != 0; settings_save_section("network"); }
 static int get_cpu_characters(int a) { (void)a; return mods_cpu_characters(); }
 static void set_cpu_characters(int a, int v) { (void)a; mods_set_cpu_characters(v); }
 static int get_mod_on(int i) { const Mod *m = mods_get(i); return m && mod_on(m); } /* Options > Mods */
@@ -4047,6 +4051,29 @@ static const char *friend_requests_text(void)
     snprintf(t, sizeof t, "%d REQUEST%s", n, n == 1 ? "" : "S");
     return t;
 }
+/* a player's page in the lobby: High Ping Assist's note, when it is on for that machine (node; -1 this one) and its ping
+ * to the host high (the card shows that ping blue; the user's 2026-11-29) */
+static void assist_row(int node)
+{
+    Lobby *l = netplay_lobby();
+    if (!l) return;
+    int me = node < 0, n = me ? lobby_node(l) : node;
+    if (n < 0 || n >= SES_MAX_NODES || n == lobby_host_node(l)) return;
+    const LobbyMachine *m = &lobby_view(l)->m[n];
+    int netplay_assist_steps(int ping_ms); /* net/game_tm2.c */
+    int steps = netplay_assist_steps(m->ping);
+    if (getenv("TM2PC_TEST_ASSIST_ROW")) steps = atoi(getenv("TM2PC_TEST_ASSIST_ROW")); /* (tests: the row's picture) */
+    if (!steps || !(me ? settings_ping_assist : m->assist)) return;
+    static char value[2][16], desc[2][240];
+    snprintf(value[me], sizeof value[me], "%d MS", steps * 50);
+    if (me)
+        snprintf(desc[me], sizeof desc[me], "Your ping to the host is high: your moves go %d ms early to arrive on time, and your "
+                 "controls respond that much later. Options > Online turns it off.", steps * 50);
+    else
+        snprintf(desc[me], sizeof desc[me], "Their ping to the host is high: their moves go %d ms early to arrive on time. Their "
+                 "ping shows blue in the lobby.", steps * 50);
+    add_locked("High Ping Assist", desc[me], value[me]);
+}
 static void net_player_rows(void)
 {
     if (net_target < 0) return;
@@ -4073,11 +4100,13 @@ static void net_player_rows(void)
             add_page("Controls", PAGE_CONTROLS, "Your buttons and keys. Back returns to the lobby.");
             rows[row_count - 1].arg = c->local - 1;
         }
+        assist_row(-1);
         if (net_server.voice && id == 1)
             add_choice("Voice chat", "Push to talk: hold the talk button. Open mic: always on.", get_net_voice, set_net_voice, 0,
                        net_voice_values, 3);
     } else if (c->kind == LC_REMOTE) {
         add_choice("Mute", "Their voice and chat, for you.", get_net_mute, set_net_mute, id - 20, onoff_values, 2);
+        if (c->mach1 > 0) assist_row((c->mach1 - 1) % SES_MAX_NODES);
         add_page(net_server.host ? "Kick from server" : "Vote to kick", PAGE_ACTION,
                  net_server.host ? "Remove them from the server." : "Ask the server to remove them (a vote of the players).");
         rows[row_count - 1].act = net_server.host ? ACT_NET_KICK : ACT_NET_VOTEKICK;
@@ -4895,6 +4924,10 @@ static void build(PageId page)
                        "Off: an alias instead, such as PLAYER 7F3A. Your numbers count either way. Players you meet may still "
                        "guess an alias.", get_stats_name, set_stats_name, 0, onoff_values, 2);
         }
+        add(ROW_HEADER, "Connection", NULL); /* (the user's 2026-11-29) */
+        add_choice("High Ping Assist", "Auto: with a high ping to the host, your moves go early to arrive on time. Your "
+                   "controls respond a bit later. A blue ping in the lobby means it is on.",
+                   get_ping_assist, set_ping_assist, 0, assist_values, 2);
         add(ROW_HEADER, "Server discovery", NULL);
         int custom = settings_masters[0] != 0;
         char a[8][48];
@@ -8277,7 +8310,12 @@ static void draw_lobby_screen(const View *v, int sel, int online)
             char pt[16] = "";
             if (ms > 0) snprintf(pt, sizeof pt, "%dMS", ms);
             const char *part[3] = {pt, cont, plat};
-            TextColor pcol[3] = {ms < 100 ? PALE : ms <= 150 ? ORANGE : BAD, PALE, PALE};
+            int netplay_assist_steps(int ping_ms); /* net/game_tm2.c */
+            int assisted = ms > 0 && netplay_assist_steps(ms) > 0 && c->kind == LC_REMOTE && c->mach1 > 0 && netplay_lobby() &&
+                           lobby_view(netplay_lobby())->m[(c->mach1 - 1) % SES_MAX_NODES].assist;
+            if (test_info && getenv("TM2PC_TEST_LOBBY_ASSIST")) assisted = netplay_assist_steps(ms) > 0; /* (tests) */
+            /* (High Ping Assist on: blue, a high ping handled, its moves its own; the user's 2026-11-29) */
+            TextColor pcol[3] = {assisted ? ASSIST_BLUE : ms < 100 ? PALE : ms <= 150 ? ORANGE : BAD, PALE, PALE};
             int is = S(v, 7), gap = S(v, 5), keep = 3;
             for (;;) {
                 int total = 0;

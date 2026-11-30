@@ -64,6 +64,11 @@ int32_t rb_now(const Rollback *rb);          /* the next step to run */
 /* how far a step may run ahead of the confirmed one (RB_WINDOW, the default); 0: lockstep, each step only once every
  * slot's input for it is here (no prediction, nothing ever rolled back: the game's own loop runs the steps) */
 void rb_set_window(Rollback *rb, int steps);
+/* High Ping Assist: this machine's own inputs `steps` later still (at most RB_EXTRA_MAX), so they reach the host in time.
+ * Set before the match's first local input, and kept: only this machine knows it (the steps it skips go as neutral) */
+enum { RB_EXTRA_MAX = 4 };
+void rb_set_extra_delay(Rollback *rb, int steps);
+int rb_extra_delay(const Rollback *rb);
 int32_t rb_confirmed(const Rollback *rb);    /* the last confirmed step (-1: none) */
 int rb_checksum(const Rollback *rb, int32_t step, uint32_t *out); /* 1: final checksum of the state at step's start */
 
