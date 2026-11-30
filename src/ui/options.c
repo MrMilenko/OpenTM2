@@ -8343,8 +8343,8 @@ static void draw_lobby_screen(const View *v, int sel, int online)
         text_draw(v->c, "CHAT", X(v, kx + 12), Y(v, ky + 10), S(v, 11), COPPER);
         plain_text();
         draw_naming_at(v, kx + 12, ky + 32, ky + 32 + 30 + 20, 28, 24, 13, 0);
-        static const char *const typing[] = {CROSS " = TYPE", CIRCLE " = ERASE", "START = SEND", "KEYBOARD: TYPE, ENTER: SEND"};
-        draw_legend_in(v, typing, 4, 20 - e, LB_LEGEND_Y, 600 + 2 * e);
+        static const char *const typing[] = {CROSS " = TYPE", SQUARE " = ERASE", TRIANGLE " = SPACE", "L3 = CAPITAL", "START = SEND"};
+        draw_legend_in(v, typing, 5, 20 - e, LB_LEGEND_Y, 600 + 2 * e);
         return;
     }
     /* the buttons */
@@ -9015,6 +9015,14 @@ static int naming_input(uint16_t script_buttons)
     }
     if (pressed & B_SQUARE) {
         name_delete();
+        menu_sound(0);
+    }
+    if (pressed & B_TRIANGLE) { /* a space (Enough Boxes's, 2026-11-29: typing with a controller) */
+        name_type(' ');
+        menu_sound(0);
+    }
+    if (pressed & B_L3) { /* the next letter a capital (pressed again: not) */
+        naming.caps = !naming.caps;
         menu_sound(0);
     }
     if (pressed & B_CIRCLE) {
@@ -17239,7 +17247,8 @@ static int pm_frame(Image *sb, int *shown)
         plain_text();
         draw_naming_at(&v, (int)bx + 15, (int)by + 28, (int)by + 66, 31, 24, 13, 0);
         int ls = S(&v, 9);
-        const char *legend = "START: SEND    O: ERASE / BACK";
+        const char *legend = "START: SEND   SQUARE: ERASE   TRIANGLE: SPACE   L3: CAPITAL   O: BACK"; /* (words: this font has no
+                                                                                                     * button glyphs) */
         text_draw(sb, legend, X(&v, 320) - text_width(legend, ls) / 2, text_top_for_center(Y(&v, by + bh - 10), ls), ls, PALE);
         rect[4 * nr] = X(&v, bx), rect[4 * nr + 1] = Y(&v, by), rect[4 * nr + 2] = S(&v, bw), rect[4 * nr + 3] = S(&v, bh);
         nr++;
