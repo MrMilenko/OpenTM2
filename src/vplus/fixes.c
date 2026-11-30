@@ -3786,7 +3786,7 @@ static void cam_watch_check(void) /* a watching chase camera far from the car wa
 static void replay_watch(void)
 {
     if (!replay_playing() || !feats_in_battle() || killcam_replaying) return;
-    if (wv[0].on) return;
+    if (wv[0].on || getenv("TM2PC_TEST_REPLAY_NO_WATCH")) return; /* (tests: the recording's own view) */
     int own = humans_view_human(0);
     watch_begin_view(0, own);
     if (own >= 0 && own < CARS_HUMANS_MAX && !mem_r8(&M.cpu, HUMAN_REC(own) + 0x9C)) wv[0].human = own; /* (their own car first) */

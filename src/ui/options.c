@@ -12938,8 +12938,9 @@ void ui_TitleScreen(CPU *c)
         (void)replay_tried;
         replay_pending_clear(); /* (tests' file: once; Options > Replays and RESTART: each one asked for) */
         if (to) {
+            int replay_battle_live(void);
             play_players = rp;
-            battle_live = 1;
+            battle_live = replay_battle_live(); /* (a tournament's level: the port's Challenge Match rules off, as it ran) */
             battle_new_match = 1;
             menu_loop_stop_all(0);
             c->r[2] = to;
@@ -16001,8 +16002,10 @@ void ui_ScrollText(CPU *c)
         net_unready();
         net_return = 1;
         c->r[2] = TITLE_SCREEN_FN;
-    } else if (replay_playing()) { /* a replay's end: Options > Replays again (its rules off: the player's own), or (RESTART)
-                                    * the title starts it again */
+    } else if (replay_playing() && !((mode == 1 || mode == 2) && replay_more_battles() && c->r[2] != TITLE_SCREEN &&
+                                     c->r[2] != TITLE_SCREEN_FN)) { /* a replay's end (a tournament's level with more recorded:
+                                    * on to the next, as its menu chose): Options > Replays again (its rules off: the
+                                    * player's own), or (RESTART, NEXT) the title starts it again */
         replay_stop();
         battle_live = 0;
         replay_back = !replay_pending();

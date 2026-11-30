@@ -25,3 +25,4 @@ int replays_keep(void);
 void replays_set_keep(int n);
 void replay_stop(void);
 int replay_playing(void);
+int replay_more_battles(void); /* a battle still to come after this one */
