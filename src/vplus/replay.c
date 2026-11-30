@@ -101,9 +101,10 @@ static void prune(void)
     SDL_free(names);
 }
 
+static int key_busy(void);
 static void flush_block(void)
 {
-    if (!R.blk_frames || !R.f) return;
+    if (!R.blk_frames || !R.f || key_busy()) return;
     mz_ulong z = mz_compressBound((mz_ulong)R.blk_n);
     uint8_t *out = malloc(12 + z);
     if (out && mz_compress2(out + 12, &z, R.blk, (mz_ulong)R.blk_n, 6) == MZ_OK) {
@@ -129,7 +130,7 @@ static void put_frame(uint64_t frame)
     memcpy(R.blk + R.blk_n, &mask, 8); R.blk_n += 8;
     for (int h = 0; h < 16; h++) for (int k = 0; k < 4; k++)
         if (set[h][k]) { memcpy(R.blk + R.blk_n, &v[h][k], 4); R.blk_n += 4; }
-    if (++R.blk_frames >= BLOCK) flush_block();
+    if (++R.blk_frames >= BLOCK) flush_block(); /* (a keyframe still packing: they wait) */
 }
 
 static void header(void)
@@ -175,26 +176,55 @@ static void close_file(void)
     fprintf(stderr, "replay: %s done (%d battle%s)\n", R.path, R.battles, R.battles == 1 ? "" : "s");
 }
 
+/* A keyframe: the machine copied now (on the game's thread: its RAM and the devices), packed and deflated on a thread of
+ * its own (about 100 ms: online the others would wait for this machine), written once done; the frames after it wait
+ * in memory meanwhile (flush_block) */
+size_t net_state_raw(uint8_t **raw);                                   /* net/game_tm2.c */
+size_t net_state_pack_raw(const uint8_t *raw, size_t n, uint8_t **out);
+static struct { SDL_Thread *t; uint8_t *raw, *z; size_t n, zn; uint32_t frame; uint64_t t0; } KT;
+static SDL_AtomicInt key_done;
+static int KT_done(void) { return SDL_GetAtomicInt(&key_done) != 0; }
+static int key_pack(void *u) { (void)u; KT.zn = net_state_pack_raw(KT.raw, KT.n, &KT.z); SDL_SetAtomicInt(&key_done, 1); return 0; }
+static void key_finish(int wait) /* a keyframe packed: written (wait: until it is) */
+{
+    if (!KT.t || (!wait && !KT_done())) return;
+    SDL_SetAtomicInt(&key_done, 0);
+    SDL_WaitThread(KT.t, NULL);
+    KT.t = NULL;
+    free(KT.raw);
+    KT.raw = NULL;
+    if (KT.zn && R.f) {
+        uint8_t *c = malloc(4 + KT.zn);
+        if (c) {
+            memcpy(c, &KT.frame, 4);
+            memcpy(c + 4, KT.z, KT.zn);
+            chunk('K', c, 4 + KT.zn);
+            free(c);
+        }
+        fprintf(stderr, "replay: keyframe at frame %u (%u KB, packed in %.0f ms)\n", KT.frame, (unsigned)(KT.zn / 1024),
+                (SDL_GetTicksNS() - KT.t0) / 1e6);
+    } else if (!KT.zn) fprintf(stderr, "replay: no keyframe at frame %u\n", KT.frame);
+    free(KT.z);
+    KT.z = NULL;
+    KT.zn = 0;
+}
 static void keyframe(uint64_t frame)
 {
-    uint8_t *z = NULL;
+    key_finish(1); /* (one before it still packing: written first) */
     uint64_t t0 = SDL_GetTicksNS();
-    size_t n = net_state_whole(&z);
-    if (!n) { free(z); fprintf(stderr, "replay: no keyframe at frame %llu\n", (unsigned long long)frame); return; }
+    KT.n = net_state_raw(&KT.raw);
+    if (!KT.n) { fprintf(stderr, "replay: no keyframe at frame %llu\n", (unsigned long long)frame); return; }
     flush_block();
-    uint8_t *c = malloc(4 + n);
-    if (c) {
-        uint32_t f = (uint32_t)frame;
-        memcpy(c, &f, 4);
-        memcpy(c + 4, z, n);
-        chunk('K', c, 4 + n);
-        free(c);
-    }
-    free(z);
+    KT.frame = (uint32_t)frame;
+    KT.t0 = t0;
+    KT.zn = 0;
+    SDL_SetAtomicInt(&key_done, 0);
+    KT.t = SDL_CreateThread(key_pack, "replay keyframe", NULL);
+    if (!KT.t) { key_pack(NULL); KT.t = NULL; } /* (no thread: here) */
     R.have_key = 1;
     R.next = frame;
-    fprintf(stderr, "replay: keyframe at frame %llu (%u KB in %.0f ms)\n", (unsigned long long)frame, (unsigned)(n / 1024),
-            (SDL_GetTicksNS() - t0) / 1e6);
+    if (getenv("TM2PC_REPLAY_DEBUG"))
+        fprintf(stderr, "replay: keyframe at frame %llu copied in %.1f ms\n", (unsigned long long)frame, (SDL_GetTicksNS() - t0) / 1e6);
 }
 
 /* killcam_frame, each live battle frame's start (frame: the frame about to run) */
@@ -205,6 +235,7 @@ void replay_battle_frame(uint64_t frame)
     if (replay_playing()) { play_frame(frame); return; } /* (a replay playing is not recorded) */
     if (!rec_on && !R.f) return;
     if (rbs_resimulating) return;
+    key_finish(0); /* (a keyframe packed meanwhile: written) */
     if (frame == 0 || !R.have_key) {
         if (!R.f) open_file();
         if (!R.f) return;
@@ -240,6 +271,7 @@ void replay_battle_over(const char *result)
 {
     play_report();
     if (!R.have_key) return;
+    key_finish(1);
     int killcam_battle_frame(void);
     /* (the frames the kill cam recorded and that are final: online, a player who left or was cut off keeps only the
      * frames every machine's inputs were known for, so a replay never plays a guess) */
@@ -261,6 +293,7 @@ void replay_out_of_battle(void)
     replay_battle_over(NULL);
     if (R.f && ++R.idle > IDLE_CLOSE) close_file();
 }
+static int key_busy(void) { return KT.t != NULL; }
 void replay_shutdown(void) { if (R.have_key) replay_out_of_battle(); close_file(); }
 
 /* ---- playback (for now tests: TM2PC_REPLAY_PLAY=<file>, the next battle replaced by the file's first: its keyframe put

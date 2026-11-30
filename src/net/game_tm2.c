@@ -671,6 +671,33 @@ size_t net_state_whole(uint8_t **out)
     free(raw); free(runs); free(z);
     return len;
 }
+/* ... in two halves, for a thread (replays: no hitch at a battle's start): the machine copied now (*raw malloc'd, its
+ * length), then packed anywhere (no game state touched: 'Z' as above, *out malloc'd) */
+size_t net_state_raw(uint8_t **raw)
+{
+    size_t cap = killcam_state_size() + devices_size();
+    *raw = malloc(cap);
+    size_t n = *raw ? killcam_state_save(*raw, cap) : 0;
+    if (n) n += devices_save(*raw + n);
+    if (!n) { free(*raw); *raw = NULL; }
+    return n;
+}
+size_t net_state_pack_raw(const uint8_t *raw, size_t n, uint8_t **out)
+{
+    *out = NULL;
+    uint8_t *runs = malloc(n + n / 64 + 4096), *z = NULL;
+    size_t r = runs ? pack_state(raw, n, runs, n + n / 64 + 4096) : 0, len = 0;
+    mz_ulong zl = r ? mz_compressBound((mz_ulong)r) : 0;
+    if (r && (z = malloc(5 + zl)) && mz_compress2(z + 5, &zl, runs, (mz_ulong)r, 3) == MZ_OK) {
+        z[0] = 'Z';
+        put_u32(z + 1, (uint32_t)r);
+        len = 5 + (size_t)zl;
+        *out = z;
+        z = NULL;
+    }
+    free(runs); free(z);
+    return len;
+}
 /* a replay's keyframe: guest RAM bytes at addr as it holds them (its setup before the load: the session's settings); 1 read */
 int net_state_whole_peek(const uint8_t *in, size_t len, uint32_t addr, void *out, size_t n)
 {
