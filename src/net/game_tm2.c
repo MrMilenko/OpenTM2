@@ -551,15 +551,24 @@ static size_t delta_make(const uint8_t *src, size_t n, uint8_t *out, size_t cap)
     uint32_t nb = (uint32_t)((n + BASE_BLOCK - 1) / BASE_BLOCK), map = (nb + 7) / 8;
     if (!base || bl < 12) return 0;
     size_t hd = get_u32(base) == BASE_MAGIC2 ? 16 : get_u32(base) == BASE_MAGIC ? 12 : 0;
-    if (!hd || bl != (int)(hd + 8 * (size_t)nb) || get_u32(base + 8) != (uint32_t)n) return 0;
+    /* (the base may be of another size: a machine's VRAM banks kept are those holding anything, and its SPU RAM follows
+     * them, so a machine with mod skins' textures in more banks has a bigger state. Its blocks and ours are compared as
+     * far as both go, every block past its end sent: before, a size that differed sent the whole, 3 MB to Bookreport
+     * where the others had 100 KB, and his slow line never got it, 2026-11-30) */
+    size_t bn = get_u32(base + 8);
+    uint32_t bnb = (uint32_t)((bn + BASE_BLOCK - 1) / BASE_BLOCK);
+    if (!hd || bl != (int)(hd + 8 * (size_t)bnb)) return 0;
     if (!work_room(map + n) || cap < 32) return 0;
     memset(work, 0, map);
     size_t w = map;
     uint32_t differ = 0;
     for (uint32_t b = 0; b < nb; b++) {
         size_t at = (size_t)b * BASE_BLOCK, k = n - at < BASE_BLOCK ? n - at : BASE_BLOCK;
-        uint64_t h = block_hash(src + at, k), theirs = get_u32(base + hd + 8 * b) | (uint64_t)get_u32(base + hd + 4 + 8 * b) << 32;
-        if (h == theirs) continue;
+        size_t bk = b < bnb ? (bn - at < BASE_BLOCK ? bn - at : BASE_BLOCK) : 0; /* (its block's length: 0 past its end) */
+        if (bk == k) { /* (as long as ours: compared; else sent) */
+            uint64_t h = block_hash(src + at, k), theirs = get_u32(base + hd + 8 * b) | (uint64_t)get_u32(base + hd + 4 + 8 * b) << 32;
+            if (h == theirs) continue;
+        }
         if (at >= 8) { /* (a resync's and a match start's: the drawing's packet buffers are each machine's own, rebuilt every frame
                                     * and drawn from its own frame records (state_apply keeps them): its own kept) */
             static uint32_t pb = 1;
@@ -662,7 +671,8 @@ static void state_apply(void) /* the host's state kept: in place now (this machi
     } else if (ng.pend_len > 13 && in[0] == 'D') { /* what differs from this machine's base */
         uint32_t id = get_u32(in + 1), size = get_u32(in + 5);
         mz_ulong w = get_u32(in + 9);
-        if (!base_raw || id != base_id || size != base_len || size > ng.raw_size) { /* (another base's: the whole, please) */
+        if (!base_raw || id != base_id || size > ng.raw_size) { /* (another base's: the whole, please; the host's size may
+                                                                 * differ from the base's: the blocks past the base's end sent) */
             fprintf(stderr, "network: the host's state was made for another base (%u, this machine's %u): the whole asked\n", id, base_id);
             ses_send_base(ng.ses, NULL, 0);
             ng.pend_len = 0;
@@ -670,7 +680,7 @@ static void state_apply(void) /* the host's state kept: in place now (this machi
         }
         uint32_t nb = (uint32_t)((size + BASE_BLOCK - 1) / BASE_BLOCK), map = (nb + 7) / 8;
         if (work_room(w) && mz_uncompress(work, &w, in + 13, (mz_ulong)(ng.pend_len - 13)) == MZ_OK && w >= map) {
-            memcpy(ng.raw, base_raw, size);
+            memcpy(ng.raw, base_raw, size < base_len ? size : base_len);
             size_t r = map;
             int ok = 1;
             for (uint32_t b = 0; b < nb && ok; b++) {
