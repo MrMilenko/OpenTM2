@@ -8578,6 +8578,13 @@ static void draw_lobby_screen(const View *v, int sel, int online)
             char cont[4] = "", plat[4] = "";
             if (online && c->kind == LC_REMOTE && !c->host && c->mach1 > 0 && netplay_lobby())
                 ms = lobby_view(netplay_lobby())->m[(c->mach1 - 1) % SES_MAX_NODES].ping;
+            int mine = 0; /* (this machine's own players, a joiner's: its ping to the host as the host measures it, the one
+                           * the others see; Enough Boxes's 2026-12-01) */
+            if (online && c->kind == LC_PLAYER && netplay_lobby()) {
+                Lobby *ol = netplay_lobby();
+                int me = lobby_node(ol);
+                if (me >= 0 && me < SES_MAX_NODES && me != lobby_host_node(ol)) ms = lobby_view(ol)->m[me].ping, mine = 1;
+            }
             if (online && netplay_lobby() && (c->kind == LC_PLAYER || c->kind == LC_REMOTE)) { /* (where each machine plays) */
                 const LobbyMachine *lm = c->kind == LC_PLAYER ? NULL : &lobby_view(netplay_lobby())->m[(c->mach1 - 1) % SES_MAX_NODES];
                 snprintf(cont, sizeof cont, "%s", lm ? lm->region : lobby_region());
@@ -8591,6 +8598,7 @@ static void draw_lobby_screen(const View *v, int sel, int online)
             int netplay_assist_steps(int ping_ms); /* net/game_tm2.c */
             int assisted = ms > 0 && netplay_assist_steps(ms) > 0 && c->kind == LC_REMOTE && c->mach1 > 0 && netplay_lobby() &&
                            lobby_view(netplay_lobby())->m[(c->mach1 - 1) % SES_MAX_NODES].assist;
+            if (mine && ms > 0 && netplay_assist_steps(ms) > 0 && settings_ping_assist) assisted = 1;
             if (test_info && getenv("TM2PC_TEST_LOBBY_ASSIST")) assisted = netplay_assist_steps(ms) > 0; /* (tests) */
             /* (High Ping Assist on: blue, a high ping handled, its moves its own; the user's 2026-11-29) */
             TextColor pcol[3] = {assisted ? ASSIST_BLUE : ms < 100 ? PALE : ms <= 150 ? ORANGE : BAD, PALE, PALE};
