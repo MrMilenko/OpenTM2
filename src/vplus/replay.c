@@ -260,8 +260,12 @@ static void test_dump(uint64_t frame)
     FILE *f = fopen(p, "wb");
     fprintf(stderr, "replay: test dump at frame %lld into %s: %s\n", at, p, f ? "written" : "cannot write");
     if (!f) return;
-    for (uint32_t i = 0; i < 2 * HUMAN_REC_SIZE; i++) fputc(mem_r8(&M.cpu, HUMAN_REC(0) + i), f);
-    for (uint32_t i = 0; i < 9 * AI_REC_SIZE; i++) fputc(mem_r8(&M.cpu, AI_REC(0) + i), f);
+    if (getenv("TM2PC_REPLAY_DUMP_RAM")) /* (the whole of the game's RAM: two runs diffed) */
+        for (uint32_t i = 0; i < 0x200000u; i++) fputc(mem_r8(&M.cpu, GA(0x80000000u) + i), f);
+    else {
+        for (uint32_t i = 0; i < 2 * HUMAN_REC_SIZE; i++) fputc(mem_r8(&M.cpu, HUMAN_REC(0) + i), f);
+        for (uint32_t i = 0; i < 9 * AI_REC_SIZE; i++) fputc(mem_r8(&M.cpu, AI_REC(0) + i), f);
+    }
     fclose(f);
 }
 /* killcam_frame, each live battle frame's start (frame: the frame about to run) */
@@ -374,6 +378,8 @@ static struct {
     int nb, cur;          /* the battles; the one playing (-1 none yet) */
     int started, ended;   /* this battle: its keyframe in place; 1 its recording over, 2 reported */
     uint64_t parted;      /* this battle: the first frame whose cars differed (+1), 0 none */
+    uint64_t ndiff;       /* this battle: the frames whose cars differed */
+    int pause_req;        /* the viewer's Start: the pause menu next */
     uint64_t checked;
     int quit;             /* the battle asked to quit (the recording over) */
     int first_battle;     /* the battle replay_launch set up: the first to play */
@@ -542,6 +548,7 @@ static void play_frame(uint64_t frame)
         P.started = 1;
         P.ended = 0;
         P.parted = P.checked = 0;
+        P.ndiff = 0;
         P.quit = 0;
         P.key_in = 0;
         CB->rk_next = 0;
@@ -552,14 +559,19 @@ static void play_frame(uint64_t frame)
     if (!P.started) return;
     if (P.key_in && CB->rk_next < CB->nrk && frame == CB->rk[CB->rk_next].frame) { /* a resync's state, as the battle had it */
         int k = CB->rk_next++;
-        if (net_state_whole_load(CB->rk[k].key, CB->rk[k].n))
+        void killcam_state_replaced(void); /* vplus/killcam.c */
+        if (net_state_whole_load(CB->rk[k].key, CB->rk[k].n)) {
+            killcam_state_replaced();
             fprintf(stderr, "replay: battle %d's resync at frame %llu in place\n", P.cur + 1, (unsigned long long)CB->rk[k].frame);
+        }
         return;
     }
     if (!P.key_in) { /* the battle's keyframe at its frame (1: the battle's start; online, the host's state's) */
         if (frame < CB->key_frame) return;
         P.key_in = 1;
         if (!net_state_whole_load(CB->key, CB->key_n)) { fprintf(stderr, "replay: the keyframe did not load\n"); play_quit("no keyframe"); return; }
+        void killcam_state_replaced(void); /* vplus/killcam.c: the snapshots from the keyframe on */
+        killcam_state_replaced();
         fprintf(stderr, "replay: battle %d of %d, from frame %llu%s\n", P.cur + 1, P.nb, (unsigned long long)CB->key_frame,
                 P.online ? " (an online match's)" : "");
         return;
@@ -569,6 +581,7 @@ static void play_frame(uint64_t frame)
         static uint16_t prev = 0xFFFF;
         uint16_t pad = (uint16_t)~M.pad_buttons[0], pressed = (uint16_t)(pad & ~prev);
         prev = pad;
+        if (pressed & 0x0008) P.pause_req = 1; /* (Start: the pause, at the game's pause check: ui/options.c) */
         int was = rt_speed;
         if (pressed & 0x0200) rt_speed = rt_speed >= 400 ? 400 : rt_speed * 2;
         if (pressed & 0x0100) rt_speed = rt_speed <= 50 ? 50 : rt_speed / 2;
@@ -585,6 +598,7 @@ static void play_frame(uint64_t frame)
     uint64_t done = frame - 1; /* (the frame just ended: its cars against the recorded) */
     if (done >= CB->first && done < CB->first + CB->n && killcam_rec_get(done, v, set, &hash)) {
         P.checked++;
+        P.ndiff += hash != CB->fr[done - CB->first].hash;
         if (hash != CB->fr[done - CB->first].hash && !P.parted) {
             P.parted = done + 1;
             fprintf(stderr, "replay: frame %llu differs from the recording (cars %08x, recorded %08x)\n", (unsigned long long)done,
@@ -608,8 +622,8 @@ uint32_t replay_input(int kind, int player, uint32_t live)
     if (f < CB->first || f >= CB->first + CB->n) return live;
     const PFrame *pf = &CB->fr[f - CB->first];
     uint32_t v = (pf->mask >> (4 * player + kind) & 1) ? pf->v[4 * player + kind] : live;
-    if (kind == 0) v = (v | 0x0008u) & (live | ~0x0008u); /* (Start: the viewer's own, never the recording's: the pause menu,
-                                                            * photo mode) */
+    if (kind == 0) v |= 0x0008u; /* (Start never the game's: the viewer's opens the pause between the game's own steps,
+                                  * replay_pause_take; seen by the game, a pause made its frame unlike the recording's) */
     return v;
 }
 static void play_check(void)
@@ -626,8 +640,9 @@ static void play_report(void)
     if (!P.on || P.ended == 2 || P.checked < 2) return; /* (a menu frame before it played: not its end) */
     P.ended = 2;
     { extern int rt_speed; rt_speed = 100; } /* (the results at their own pace) */
-    fprintf(stderr, "replay: battle %d over: %llu frames checked, %s\n", P.cur + 1, (unsigned long long)(P.checked > 0 ? P.checked - 1 : 0),
-            P.parted ? "it differed" : "every frame as recorded");
+    fprintf(stderr, "replay: battle %d over: %llu frames checked, %s (%llu differed)\n", P.cur + 1,
+            (unsigned long long)(P.checked > 0 ? P.checked - 1 : 0), P.parted ? "it differed" : "every frame as recorded",
+            (unsigned long long)P.ndiff);
 }
 int replay_more_battles(void) { return P.on && P.cur >= 0 && P.cur + 1 < P.nb; } /* (ui/options.c: the results go on) */
 
@@ -815,3 +830,4 @@ void replay_restart_request(void)
     snprintf(pending_play, sizeof pending_play, "%s", again);
 }
 int replay_battle_live(void) { return P.b[P.first_battle].live; } /* (ui/options.c: the launch's battle_live) */
+int replay_pause_take(void) { int r = P.on && P.pause_req; P.pause_req = 0; return r; } /* (ui/options.c: the viewer's pause) */

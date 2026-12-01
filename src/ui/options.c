@@ -15408,9 +15408,12 @@ void ui_PauseMenu(CPU *c)
     if (!guest_call(GA(0x8012CC04u), SETTINGS_BLOCK, 0, 0, 0))
         return;
     int pause_port = 0, back_from_rewind = pause_again >= 0;
+    int replay_playing(void), replay_pause_take(void); /* vplus/replay.c */
     if (pause_again >= 0) { /* back from photo mode rewind */
         pause_port = pause_again;
         pause_again = -1;
+    } else if (replay_playing()) { /* a replay: the viewer's Start (the game sees none: its frames as recorded) */
+        if (!replay_pause_take()) return;
     } else if (!guest_call(GA(0x80150CFCu), 8, 0, 0, 0)) {
         if (!(guest_call(GA(0x800D1C18u), 0, 0, 0, 0) && guest_call(GA(0x80150CFCu), 8, 1, 0, 0)))
             return;
@@ -15418,6 +15421,8 @@ void ui_PauseMenu(CPU *c)
     }
     last_pause_port = pause_port;
     in_pause = 1;
+    extern int rt_game_held; /* runtime/hle.c */
+    rt_game_held = replay_playing(); /* (a replay: the game's clock held while paused, its frames after as recorded) */
     uint64_t paused_at = M.vblanks; /* the game's clock stands still while paused (time limits, timers) */
     feats_flush(); /* what was done so far, kept */
     int w = 0, h = 0;
@@ -15453,6 +15458,7 @@ void ui_PauseMenu(CPU *c)
     if (!pause_rewinding) cd_audio_pause(0); /* (a rewind: the music waits) */
     if (chosen == 0) { /* resume: the music goes on, at the music volume */
         if (!pause_rewinding) set_serial_volume((int32_t)guest_call(GA(0x800D362Cu), 0, 0, 0, 0));
+        if (!replay_playing()) { /* (a replay: the game's pads left alone, its Start never seen) */
         guest_call(GA(0x80150C50u), 1, 0, 0, 0);
         /* as the game's pause: the pads read until every button is let go, so
          * the press that resumed is not seen as a new one (a Start pausing again) */
@@ -15461,6 +15467,7 @@ void ui_PauseMenu(CPU *c)
             guest_call(GA(0x80150E00u), 0, 0, 0, 0);
         }
         guest_call(GA(0x80150E00u), 0, 0, 0, 0);
+        }
     } else { /* quit: the battle ends */
         two_return = battle_live ? 0 : mem_r8(&M.cpu, SETTINGS_BLOCK + 4) >= 2 ? 2 : 1;
         music_call(3, 2);
@@ -15469,6 +15476,7 @@ void ui_PauseMenu(CPU *c)
     if (!pause_rewinding) { image_free(&pause_frame); pause_frame_gen++; } /* (a rewind: kept for the pause after it) */
     M.vblank_offset += M.vblanks - paused_at; /* (vp_gv, VSync(-1): the pause's VBlanks left out) */
     in_pause = 0;
+    rt_game_held = 0;
     fprintf(stderr, "pause: %s\n", chosen == 0 ? "resume" : "quit");
 }
 

@@ -188,19 +188,24 @@ void ui_vblank(void);   /* ui/options.c: the Options pages (F1) */
 void netplay_poll(void); /* net/game_tm2.c: a server's packets */
 int menu_fiber_inside(void);  /* ui/menu_fiber.c: the online Options pages' coroutine */
 void menu_fiber_yield(void);
+/* (ui/options.c) a replay paused: the game's clock held (no VBlank or timer interrupt for it): the game's own counters (its
+ * VBlank count) went on through the pause, and the replay's frames after it unlike the recording's */
+int rt_game_held;
 void rt_vblank(void)
 {
     if (menu_fiber_inside()) { menu_fiber_yield(); return; } /* (a page's wait for a VBlank: the game's own VBlank runs it) */
     M.vblanks++;
     netplay_poll();
     update_pads();
-    M.clock_acc += CLOCK_TICKS_PER_VBLANK;
-    while (M.clock_acc >= 1.0) {
-        M.clock_acc -= 1.0;
-        M.clock_ticks++;
-        rt_raise_irq(IRQ_TMR2);
+    if (!rt_game_held) {
+        M.clock_acc += CLOCK_TICKS_PER_VBLANK;
+        while (M.clock_acc >= 1.0) {
+            M.clock_acc -= 1.0;
+            M.clock_ticks++;
+            rt_raise_irq(IRQ_TMR2);
+        }
+        rt_raise_irq(IRQ_VBLANK);
     }
-    rt_raise_irq(IRQ_VBLANK);
     audio_volumes_vblank();
     cd_audio_skip_vblank();
     hw_wav_vblank();

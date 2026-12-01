@@ -502,7 +502,18 @@ void photo_hold(int on);            /* ui/photo.c: the last picture kept on the 
 void photo_play_overlay(void);      /* ui/photo.c: the timeline while playing */
 void ui_pause_again(void);          /* ui/options.c: the pause menu at the next frame */
 
+static int snap_now; /* (killcam_state_replaced) the snapshots taken at this frame's end, whatever the time since the last */
 static int rw_enabled(void) { return vp_on(VP_PHOTO_REWIND) || getenv("TM2PC_REWIND_TEST"); } /* (tests: on) */
+/* (vplus/replay.c) the machine's state replaced at a frame's start (a replay's keyframe, a resync's): the snapshots taken
+ * before it were of the battle as it ran before (the kill cam and photo mode's rewind went back into that); the
+ * present one taken instead */
+void killcam_state_replaced(void)
+{
+    if (state >= 2 || rw) return;
+    for (int i = 0; i < SNAPS; i++) snaps[i].used = 0;
+    for (int i = 0; i < RW_SNAPS; i++) rw_snaps[i].used = 0;
+    snap_now = 1; /* (taken where every snapshot is, this frame's end: its frame number as theirs) */
+}
 int rewind_range(uint64_t *oldest, uint64_t *now, uint64_t *at) /* photo mode: the frames it can show */
 {
     if (!rw_enabled() || !in_battle_now) return 0; /* (after the final kill too: its kill cam ends for it, the user's) */
@@ -760,7 +771,7 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
     }
     frame_no++;
     rw_frame_gv[frame_no % REC] = vp_gv();
-    if (rw_enabled() && state != 2 && (vp_gv() >= rw_last_gv + RW_EVERY || vp_gv() < rw_last_gv)) { /* photo mode rewind's */
+    if (rw_enabled() && state != 2 && (snap_now || vp_gv() >= rw_last_gv + RW_EVERY || vp_gv() < rw_last_gv)) { /* photo mode rewind's */
         int oldest = 0;
         for (int i = 0; i < RW_SNAPS; i++) {
             if (!rw_snaps[i].used) { oldest = i; break; }
@@ -787,7 +798,7 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
             return;
         }
     }
-    if (state <= 1 && frame_no % SNAP_EVERY == 0) {
+    if (state <= 1 && (frame_no % SNAP_EVERY == 0 || snap_now)) {
         int oldest = 0;
         for (int i = 0; i < SNAPS; i++) {
             if (!snaps[i].used) { oldest = i; break; }
@@ -795,6 +806,7 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
         }
         save(&snaps[oldest]);
     }
+    snap_now = 0;
     if (state == 1 && frame_no >= kill_frame + 50) { /* a second after it: the replay */
         sounds_stop(); /* (the battle's: kept stopped, as after a pause) */
         save(&now_snap);
