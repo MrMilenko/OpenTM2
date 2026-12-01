@@ -394,7 +394,7 @@ typedef enum { PAGE_MAIN, PAGE_GAMEPLAY, PAGE_VIDEO, PAGE_AUDIO, PAGE_CONTROLS, 
                PAGE_BATTLE_MODE, PAGE_BATTLE_DRIVERS, PAGE_BATTLE_TEAMS, PAGE_BATTLE_WEAPONS, PAGE_BATTLE_ENERGY,
                PAGE_BATTLE_PICKUPS, PAGE_BATTLE_HAZARDS, PAGE_NETWORK, PAGE_PASSWORD, PAGE_SURVIVAL, PAGE_HUD, PAGE_LOBBY, PAGE_BATTLE_JUGG, PAGE_BATTLE_GUN, PAGE_BATTLE_HUNTED, PAGE_BATTLE_KOTH, PAGE_MATCH_TEAMS, PAGE_STATS, PAGE_CUSTOM_TOUR, PAGE_TOUR_DRIVERS,
                PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_FILTERS, PAGE_NET_HOST, PAGE_NET_TOUR, PAGE_NET_VERSUS, PAGE_NET_SERVER,
-               PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_MOD_LIST, PAGE_COUNT } PageId;
+               PAGE_NET_PLAYLIST, PAGE_NET_PLAYER, PAGE_LOBBY_CPU, PAGE_NET_VOTE, PAGE_FRIENDS, PAGE_ONLINE, PAGE_MODS, PAGE_NET_MODS, PAGE_DISCS, PAGE_LOBBY_PLAYER, PAGE_MOD_ENDINGS, PAGE_NET_SLOTS, PAGE_MOD_LIST, PAGE_REPLAYS, PAGE_REPLAY, PAGE_COUNT } PageId;
 #define NET_PAGE(p) ((p) == PAGE_NETWORK || ((p) >= PAGE_NET_MODE && (p) <= PAGE_NET_PLAYER))
 #define BATTLE_PAGE(p) ((p) >= PAGE_BATTLE_TYPES && (p) <= PAGE_BATTLE_HAZARDS)
 static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDEO", "AUDIO", "CONTROLS", "VANILLA PLUS",
@@ -404,7 +404,7 @@ static const char *const page_titles[PAGE_COUNT] = {"OPTIONS", "GAMEPLAY", "VIDE
                                                     "DRIVERS", "TEAMS", "WEAPONS AND PICKUPS", "ENERGY ATTACKS", "PICKUPS",
                                                     "ARENA HAZARDS", "NETWORK PLAY", "PASSWORD", "SURVIVAL", "CUSTOMIZE HUD", "LOBBY", "JUGGERNAUT", "GUN GAME", "HUNTED", "KING OF THE HILL", "TEAMS", "STATS", "CUSTOM TOURNAMENT", "CPU DRIVERS",
                                                     "ONLINE", "SERVERS", "FILTERS", "HOST SERVER", "CO-OP TOURNAMENT", "VERSUS TOURNAMENT",
-                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS"};
+                                                    "LOBBY", "PLAYLIST", "PLAYER", "COMPUTER CAR", "VOTE", "FRIENDS", "ONLINE SETTINGS", "MODS", "SERVER MODS", "GAME DISCS", "PLAYER", "MOD ENDINGS", "SERVER SLOTS", "MODS", "REPLAYS", "REPLAY"};
 /* Where O goes back to from each page (the main page closes the pages). */
 static const PageId page_parent[PAGE_COUNT] = {
     PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_MAIN, PAGE_AUDIO, PAGE_CONTROLS, PAGE_MAIN, PAGE_PROFILES,
@@ -415,7 +415,7 @@ static const PageId page_parent[PAGE_COUNT] = {
     PAGE_BATTLE, PAGE_MAIN, PAGE_TOURNAMENT, PAGE_CUSTOM_TOUR,
     PAGE_NETWORK, PAGE_NET_MODE, PAGE_NET_BROWSER, PAGE_NET_MODE, PAGE_NET_HOST, PAGE_NET_HOST, PAGE_NET_MODE, PAGE_NET_HOST,
     PAGE_NET_SERVER, PAGE_LOBBY, PAGE_NET_SERVER, PAGE_NET_MODE, PAGE_MAIN, PAGE_MAIN, PAGE_NET_SERVER, PAGE_MAIN, PAGE_LOBBY,
-    PAGE_MOVIE_LIST, PAGE_MAIN, PAGE_MODS,
+    PAGE_MOVIE_LIST, PAGE_MAIN, PAGE_MODS, PAGE_MAIN, PAGE_REPLAYS,
 };
 enum { PAGE_NONE = -1, PAGE_MOVIES = -2, PAGE_ACTION = -3 }; /* ROW_PAGE targets that are not pages here (PAGE_ACTION: the row's act) */
 
@@ -467,7 +467,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE,
        ACT_GT_DESC, ACT_SURVIVAL_START, ACT_RECHECK_PADS, ACT_LOBBY_CAR, ACT_LOBBY_EDIT, ACT_LOBBY_QUIT, ACT_TOUR_START,
        ACT_NET_MODE, ACT_NET_REFRESH, ACT_NET_JOIN, ACT_NET_NAME, ACT_NET_GAME, ACT_NET_CREATE, ACT_NET_SAY, ACT_NET_START,
        ACT_NET_LEAVE, ACT_NET_PL_ADD, ACT_NET_PL_REMOVE, ACT_NET_PLAYER, ACT_NET_CAR, ACT_NET_KICK, ACT_NET_VOTEKICK, ACT_NET_MAKE_HOST,
-       ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME,
+       ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME, ACT_RP_WATCH, ACT_RP_RENAME, ACT_RP_DELETE,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
        ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_NET_MODS_GET, ACT_NET_PASSWORD }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
 static void lobby_cpu_remove(void);
@@ -675,6 +675,21 @@ static void name_delete(void)
     if (n == 1) naming.caps = 1;
 }
 
+#include "vplus/replay.h"
+/* Options > Replays (vplus/replay.c, docs/REPLAYS.md): the files, the one chosen */
+enum { RP_MAX = 256 };
+static ReplayInfo rp_list[RP_MAX];
+static int replay_back; /* a replay just ended: the title opens Options > Replays */
+static int rp_n, rp_sel = -1;
+static const char *const rp_keep_values[20] = {"10", "20", "30", "40", "50", "60", "70", "80", "90", "100",
+                                                "110", "120", "130", "140", "150", "160", "170", "180", "190", "200"};
+static int get_rp_record(int a) { (void)a; return replays_record(); }
+static void set_rp_record(int a, int v) { (void)a; replays_set_record(v); settings_save_section("replays"); }
+static int get_rp_keep(int a) { (void)a; return replays_keep() / 10 - 1; }
+static int rp_from; /* a replay's page: the battle to start from (0 its first) */
+static int get_rp_from(int a) { (void)a; return rp_from; }
+static void set_rp_from(int a, int v) { (void)a; rp_from = v; }
+static void set_rp_keep(int a, int v) { (void)a; replays_set_keep((v + 1) * 10); settings_save_section("replays"); }
 static GameType edit_gt;              /* the game type being edited (saved by its Save) */
 static int edit_index = -1;           /* its place among the profile's, or -1 (new) */
 
@@ -690,6 +705,19 @@ static int game_type_name_done(void)
     }
     if (naming.game_type == 3) {
         snprintf(edit_gt.desc, sizeof edit_gt.desc, "%s", naming.text);
+        naming.active = 0;
+        return 1;
+    }
+    if (naming.game_type == 10) { /* a replay's name (Options > Replays): renamed, it is kept for good */
+        if (rp_sel < 0 || rp_sel >= rp_n) { naming.active = 0; return 1; }
+        if (!replay_rename(rp_list[rp_sel].file, naming.text)) {
+            naming.message = "Letters, digits and spaces: a name no other replay has.";
+            return 0;
+        }
+        fprintf(stderr, "replays: %s renamed %s\n", rp_list[rp_sel].file, naming.text);
+        rp_n = replays_list(rp_list, RP_MAX);
+        rp_sel = -1;
+        for (int i = 0; i < rp_n; i++) if (!SDL_strcasecmp(rp_list[i].name, naming.text)) rp_sel = i;
         naming.active = 0;
         return 1;
     }
@@ -1551,6 +1579,9 @@ static void set_survival_arena(int a, int v)
 enum { SURVIVAL_CARS = 12 }; /* Survival's computer cars at most: 12 (the user's), so 16 cars with 4 players; 9 where the build has
                                * only the game's 9 records (opponents_playable) */
 static int survival_boss_pick = 1, survival_boss_on; /* the choice (1 Dark Tooth); the run has him */
+/* replays (vplus/replay.c): the battle's kind as the port ran it, recorded and put back */
+int ui_replay_survival(void) { return survival_on + 2 * survival_boss_on; }
+void ui_replay_survival_set(int v) { survival_on = v & 1; survival_boss_on = (v >> 1) & 1; }
 static const int boss_room[13] = {0, 3, 10, 0, 6, 3, 6, 9, 3, 0, 0, 0, 0}; /* (by level; the secret arenas: banks) */
 static const char *const boss_values[2] = {"MINION", "DARK TOOTH"};
 static int get_survival_boss(int a) { (void)a; return survival_boss_pick; }
@@ -1725,7 +1756,7 @@ static void set_gt_ammo(int a, int v)
     for (int w = 0; w < BATTLE_WEAPONS; w++) edit_gt.ammo[w] = v ? v : d.ammo[w];
     rebuild_page = 1;
 }
-enum { GT_INFINITE, GT_HEALTH, GT_TURBO, GT_RESPAWN, GT_SPECIALS, GT_RECHARGE, GT_SPECIAL_PICKUPS, GT_ROULETTE,
+enum { GT_INFINITE, GT_HEALTH, GT_TURBO, GT_TURBO_RANDOM, GT_RESPAWN, GT_SPECIALS, GT_RECHARGE, GT_SPECIAL_PICKUPS, GT_ROULETTE,
        GT_ROULETTE_COUNT, GT_ROULETTE_ADD, GT_FALLOFF, GT_SPECIAL_AMMO, GT_AI_TARGETS, GT_FRIENDLY_FIRE, GT_CAR_RESPAWN,
        GT_SPAWN_SHIELD, GT_JUGG_HEALTH, GT_JUGG_HEAL, GT_JUGG_WEAPON, GT_JUGG_RAM, GT_JUGG_INFINITE, GT_JUGG_FORCE, GT_JUGG_CAR,
        GT_GUN_ORDER, GT_GUN_INFINITE, GT_GUN_AMMO, GT_HUNTED_COUNT, GT_HUNTED_ATTACK, GT_KOTH_MOVE,
@@ -1790,6 +1821,7 @@ static int recharge_shown(int stored)
 static int get_gt_flag(int a)
 {
     return a == GT_INFINITE ? edit_gt.infinite : a == GT_HEALTH ? edit_gt.health : a == GT_TURBO ? edit_gt.turbo
+           : a == GT_TURBO_RANDOM ? edit_gt.turbo_random
            : a == GT_SPECIALS ? edit_gt.specials : a == GT_RECHARGE ? recharge_shown(edit_gt.special_recharge)
            : a == GT_SPECIAL_PICKUPS ? edit_gt.special_pickups : a == GT_ROULETTE ? secs_index(edit_gt.roulette)
            : a == GT_ROULETTE_COUNT ? edit_gt.roulette_count - 1 : a == GT_ROULETTE_ADD ? edit_gt.roulette_add
@@ -1821,7 +1853,8 @@ static void set_gt_flag(int a, int v)
 {
     if (a == GT_INFINITE) edit_gt.infinite = v;
     else if (a == GT_HEALTH) edit_gt.health = v;
-    else if (a == GT_TURBO) edit_gt.turbo = v;
+    else if (a == GT_TURBO) { edit_gt.turbo = v; rebuild_page = 1; } /* (Turbo in random: locked while off) */
+    else if (a == GT_TURBO_RANDOM) edit_gt.turbo_random = v;
     else if (a == GT_SPECIALS) { edit_gt.specials = v; rebuild_page = 1; }
     else if (a == GT_RECHARGE) edit_gt.special_recharge = recharge_stored[v % RECHARGE_SHOWN];
     else if (a == GT_SPECIAL_PICKUPS) edit_gt.special_pickups = v;
@@ -1988,6 +2021,7 @@ static int rules_lines(const GameType *t, char lines[][48], int max)
     if (t->spawn_shield != d.spawn_shield) LINE("Spawn shield: %d s", t->spawn_shield);
     if (t->mines == MINES_AFTER_LAID) LINE("Mines: 15 s after laid");
     if (t->mines == MINES_NEVER) LINE("Mines: stay");
+    if (t->turbo_random && t->turbo) LINE("Turbo in random");
     if (t->mode == MODE_JUGGERNAUT) { /* the mode's own settings, always listed (the user's) */
         LINE("Juggernaut toughness: %d%%", t->jugg_health);
         LINE("Juggernaut weapons: %d%%, rams: %d%%", t->jugg_weapon, t->jugg_ram);
@@ -2303,6 +2337,8 @@ static void build_battle(PageId page)
                    2)->icon = ICON_HEALTH + 1;
         add_choice("Turbo", "Off: turbo pickups give one of the weapons on.", get_gt_flag, set_gt_flag, GT_TURBO, onoff_values,
                    2)->icon = ICON_TURBO + 1;
+        add_choice("Turbo in random", "On: a random pickup spot can also come up as turbo (a spot whose pickup is turned off).",
+                   get_gt_flag, set_gt_flag, GT_TURBO_RANDOM, onoff_values, 2)->locked = !edit_gt.turbo;
         int same_ammo = !memcmp(edit_gt.ammo, d.ammo, sizeof d.ammo);
         h = add(ROW_HEADER, "Pickup ammo", NULL);
         h->col2 = same_ammo ? "DEFAULT" : "CUSTOM";
@@ -3014,6 +3050,8 @@ static int vote_enc(int vote, int locked) { return locked ? 0x40 | (vote < 0 ? 0
 static int vote_card(int v) { return v >= 0 && (v & 0x40) ? ((v & 0x3F) == 0x3F ? -1 : v & 0x3F) : v; }
 static int vote_locked(int v) { return v >= 0 && (v & 0x40); }
 int mod_next_look(int number); const char *mod_car_name(int number); /* vplus/mod_cars.c */
+enum { VOTE_SPECTATE = -2 }; /* the vote's car pick: Spectate (after Random) */
+static int get_net_spectate(int a); static void set_net_spectate(int a, int v); /* (below) */
 /* the vote's car pick: player p's look (a skin of their car, else the car) */
 static int vote_look(int p)
 {
@@ -3144,7 +3182,7 @@ static int net_ranked_rules(RankedRules *r)
     r->teams = (uint8_t)(ns->teams >= 2);
     return 1;
 }
-static void net_scramble_teams(Lobby *l); /* (below) */
+static void net_scramble_teams(Lobby *l, int quiet); /* (below) */
 /* the lobby's line: RANKED (Co-op and Survival: their records, the host's Ranked on), RANKED: <ITS TABLE>, UNRANKED:
  * <WHY>, or nothing (Co-op or Survival with Ranked off) */
 static void net_ranked_line(char *out, size_t n)
@@ -3155,7 +3193,7 @@ static void net_ranked_line(char *out, size_t n)
     { /* tests: TM2PC_TEST_SCRAMBLE=N, the host presses Scramble teams once N machines are in */
         static int done;
         const char *e = getenv("TM2PC_TEST_SCRAMBLE");
-        if (e && !done && lobby_is_host(netplay_lobby()) && r.machines >= atoi(e)) { done = 1; net_scramble_teams(netplay_lobby()); }
+        if (e && !done && lobby_is_host(netplay_lobby()) && r.machines >= atoi(e)) { done = 1; net_scramble_teams(netplay_lobby(), 0); }
     }
     static const char *const tables[] = {"", "RANKED", "RANKED: JUGGERNAUT", "RANKED: HUNTED", "RANKED: KING OF THE HILL",
                                          "RANKED"};
@@ -3948,7 +3986,7 @@ static void net_balance_teams(Lobby *l)
 }
 /* (host) Scramble teams (the user's 2026-11-29): the same number of teams, the players (not a split screen's spectators)
  * dealt out at random as evenly as they go; a deal like the one before is dealt again (a few times), so the teams change */
-static void net_scramble_teams(Lobby *l)
+static void net_scramble_teams(Lobby *l, int quiet)
 {
     int teams = net_teams();
     if (teams < 2) return;
@@ -3974,7 +4012,7 @@ static void net_scramble_teams(Lobby *l)
         lobby_set_team(l, node[k], idx[k], team[k]);
         fprintf(stderr, "network: %s on team %d (scrambled)\n", v->m[node[k]].p[idx[k]].name, team[k] + 1);
     }
-    net_chat_add("SERVER", "Teams scrambled.");
+    if (!quiet) net_chat_add("SERVER", "Teams scrambled."); /* (the lobby's Scramble: told) */
 }
 static int net_room(void) /* the players' room: the co-op games 4; else the most players, less the fixed computer cars */
 {
@@ -4320,6 +4358,12 @@ static int net_host_start(void)
             for (int q = 0; q < humans; q++) taken |= q != h && cars[q] == car;
             if (!taken && random_car_ok(car) && net_driver_ok(car)) cars[h] = (int8_t)car; /* (one the Drivers rows allow) */
         }
+        /* more players than drivers (16 players, 14 or 15 drivers): one that is taken already, as two players may pick one
+         * (before: none, the car -1, and a 16-player match crashed or quit as it loaded: the event tests, 2026-11-30) */
+        for (int tries = 0; tries < 64 && cars[h] < 0; tries++) {
+            int car = (int)SDL_rand(roster_n());
+            if (random_car_ok(car) && net_driver_ok(car)) cars[h] = (int8_t)car;
+        }
     }
     if (net_server.game == NET_GAME_TOURNAMENT && net_tour_loading && !net_tour_save_loaded()) { /* (LOAD, a gray slot) */
         char line[160];
@@ -4609,6 +4653,12 @@ static int net_action(int act, int arg)
                         net_pl.e[i].match.arena = 1 + i % BATTLE_ARENAS;
                         net_pl.e[i].type = *battle_match_type();
                     }
+                    const char *tt = getenv("TM2PC_NET_PLAYLIST_TEAMS"); /* tests: each match's teams ("0,2,3,4") */
+                    for (int i = 0; tt && *tt && i < net_pl.n; i++) {
+                        net_pl.e[i].match.teams = atoi(tt);
+                        tt = strchr(tt, ',');
+                        if (tt) tt++;
+                    }
                     net_pl.on = net_pl.vote = 1;
                     net_pl.first = 0;
                 }
@@ -4653,7 +4703,7 @@ static int net_action(int act, int arg)
         fprintf(stderr, "lobby: player %d's car random\n", arg + 1);
         return NET_BACK;
     case ACT_NET_SCRAMBLE: /* (host) the players shuffled across the teams (net_scramble_teams) */
-        if (netplay_lobby() && !netplay_in_match()) net_scramble_teams(netplay_lobby());
+        if (netplay_lobby() && !netplay_in_match()) net_scramble_teams(netplay_lobby(), 0);
         return NET_BACK;
     case ACT_NET_MAKE_HOST: { /* the server to that machine: every machine told, then this one leaves and joins it again
                                * (net_sync, lobby_handover_ready); the others carry on as after a host leaving */
@@ -4909,6 +4959,7 @@ static void build(PageId page)
         add_page("Vanilla Plus", PAGE_VPLUS, "Every change this port makes, each one switchable.");
         if (from_title)
             add_page("Movies", PAGE_MOVIE_LIST, "The intro, every ending you have earned, and the credits.");
+        add_page("Replays", PAGE_REPLAYS, "Beta: your recorded matches. Watch one, rename it to keep it, or delete it.");
         add_page("Stats", PAGE_STATS, "Every profile's counts: kills, deaths, wins and more.");
         add_page("Online Settings", PAGE_ONLINE, "Your player ID (your friend code), and the master servers online play uses.");
         if (*settings_pc_version()) add_page("Game discs", PAGE_DISCS, "The discs the menu pictures are made from: choose them again (the game restarts into its setup).");
@@ -4951,6 +5002,62 @@ static void build(PageId page)
         }
         add_page("Leave the server", PAGE_ACTION, "Back to Network Play, without the server's mods.");
         rows[row_count - 1].act = ACT_NET_LEAVE;
+        break;
+    }
+    case PAGE_REPLAYS: { /* the settings, then each replay (newest first) */
+        add_choice("Always record", "On: every match you play, online and offline, is recorded (beta). A match takes a few MB.",
+                   get_rp_record, set_rp_record, 0, onoff_values, 2);
+        add_choice("Replays kept", "How many recordings are kept: past it the oldest goes. A replay you rename is always kept.",
+                   get_rp_keep, set_rp_keep, 0, rp_keep_values, 20);
+        rp_n = replays_list(rp_list, RP_MAX);
+        add(ROW_HEADER, rp_n ? "Recordings" : "No recordings yet", NULL);
+        static char rp_label[RP_MAX][64], rp_text[RP_MAX][40], rp_desc[RP_MAX][300];
+        for (int i = 0; i < rp_n; i++) {
+            const ReplayInfo *ri = &rp_list[i];
+            snprintf(rp_label[i], sizeof rp_label[i], "%s", ri->named ? ri->name : ri->date); /* (2026-11-30 15:32: the user's) */
+            snprintf(rp_text[i], sizeof rp_text[i], "%s", ri->arena >= 0 && ri->arena < 13 ? tournament_arenas[ri->arena] : "");
+            snprintf(rp_desc[i], sizeof rp_desc[i], "%s%s%s, %d battle%s%s%s. %s, version %s%s",
+                     ri->type[0] ? ri->type : "A match", ri->online ? " online" : "", "", ri->battles, ri->battles == 1 ? "" : "s",
+                     ri->result[0] ? ": " : "", ri->result, ri->date, ri->version,
+                     ri->same_version ? "." : ": watch it with that version (GitHub's releases).");
+            add_page(rp_label[i], PAGE_REPLAY, rp_desc[i]);
+            rows[row_count - 1].arg = i;
+            rows[row_count - 1].text = rp_text[i];
+            if (!ri->same_version) rows[row_count - 1].custom = 1; /* (its name dimmed blue: another version's) */
+        }
+        break;
+    }
+    case PAGE_REPLAY: { /* one replay: watch, rename, delete */
+        static char rp_watch_desc[300];
+        const ReplayInfo *ri = rp_sel >= 0 && rp_sel < rp_n ? &rp_list[rp_sel] : NULL;
+        if (!ri) break;
+        if (ri->missing[0])
+            snprintf(rp_watch_desc, sizeof rp_watch_desc, "To watch it, add the mod %s to your mods folder (the version it "
+                     "was recorded with).", ri->missing);
+        else snprintf(rp_watch_desc, sizeof rp_watch_desc, ri->same_version ? "Play it again from its start (beta)."
+                 : "Recorded with %s: a replay plays only with the version that made it. Get %s from GitHub's releases.",
+                 ri->version, ri->version);
+        add_page("Watch", ri->same_version && !ri->missing[0] ? PAGE_ACTION : PAGE_NONE, rp_watch_desc);
+        rows[row_count - 1].act = ACT_RP_WATCH;
+        if (ri->battles > 1) { /* a tournament, a Survival run or a playlist: watched from a later battle too */
+            static char from_text[REPLAY_INFO_BATTLES][48];
+            static const char *from_values[REPLAY_INFO_BATTLES];
+            int nb = ri->battles < REPLAY_INFO_BATTLES ? ri->battles : REPLAY_INFO_BATTLES;
+            for (int i = 0; i < nb; i++) {
+                int a = ri->arenas[i];
+                snprintf(from_text[i], sizeof from_text[i], "%d OF %d%s%s", i + 1, ri->battles, a >= 1 && a < 13 ? ": " : "",
+                         a >= 1 && a < 13 ? tournament_arenas[a] : "");
+                upper(from_text[i]);
+                from_values[i] = from_text[i];
+            }
+            if (rp_from >= nb) rp_from = 0;
+            add_choice("Start from", "Which battle Watch starts from. RESTART on the results starts from here again.",
+                       get_rp_from, set_rp_from, 0, from_values, nb);
+        }
+        add_page("Rename", PAGE_ACTION, "Give it a name. A renamed replay is kept: it is never overwritten.");
+        rows[row_count - 1].act = ACT_RP_RENAME;
+        add_page("Delete", PAGE_ACTION, "Delete this replay (hold X).");
+        rows[row_count - 1].act = ACT_RP_DELETE;
         break;
     }
     case PAGE_MODS: { /* the kinds of mods, a page each (the user's 2026-11-29: a page of ~120 rows held them all) */
@@ -6599,11 +6706,13 @@ static void draw_delete_hold(const View *v)
     static const uint8_t black[3] = {0, 0, 0}, line[3] = {188, 188, 196}, red[3] = {200, 40, 30};
     draw_fill(v->c, 0, 0, v->c->w, v->c->h, black, 170);
     char q[96];
-    snprintf(q, sizeof q, "DELETE %s?", delhold.game_type ? edit_gt.name : profile_name());
+    snprintf(q, sizeof q, "DELETE %s?", delhold.game_type == 2 ? (rp_sel >= 0 && rp_sel < rp_n ? (rp_list[rp_sel].named ? rp_list[rp_sel].name : "THIS REPLAY") : "THIS REPLAY")
+                                        : delhold.game_type ? edit_gt.name : profile_name());
     for (char *c = q; *c; c++) *c = (char)toupper((unsigned char)*c);
     int size = S(v, 28);
     text_draw(v->c, q, X(v, 320) - text_width(q, size) / 2, Y(v, 170), size, WHITE);
-    const char *sub = delhold.game_type ? "The game type is deleted for good."
+    const char *sub = delhold.game_type == 2 ? "The replay is deleted for good."
+                    : delhold.game_type ? "The game type is deleted for good."
                                         : "Its controls and all its progress are deleted for good.";
     int ss = S(v, 16);
     text_draw(v->c, sub, X(v, 320) - text_width(sub, ss) / 2, Y(v, 214), ss, WHITE);
@@ -8064,7 +8173,8 @@ static void draw_vote_cards(const View *v, int top, int counts[3], int voted, in
         int sy = LB_BOTTOM - strip + 8, sh = strip - 8, k = net_vote_local < 1 ? 1 : net_vote_local > 4 ? 4 : net_vote_local;
         int sw = (w_all - gap * (k - 1)) / k, t = S(v, 2) > 1 ? S(v, 2) : 1;
         for (int p = 0; p < k; p++) {
-            int x = x0 + p * (sw + gap), car = net_car[p], look = vote_look(p);
+            int spec = get_net_spectate(p);
+            int x = x0 + p * (sw + gap), car = spec ? VOTE_SPECTATE : net_car[p], look = spec ? VOTE_SPECTATE : vote_look(p);
             char title[24], name[48], fit[64];
             snprintf(title, sizeof title, k > 1 ? "P%d CAR" : "YOUR CAR", p + 1);
             lobby_panel(v, x, sy, sw, sh, title, net_vote_lock[p] ? "SELECTED" : NULL);
@@ -8077,7 +8187,13 @@ static void draw_vote_cards(const View *v, int top, int counts[3], int voted, in
             draw_fill(v->c, X(v, px) - t / 2, Y(v, py) - t / 2, S(v, pw) + t, S(v, ph) + t, frame, 255);
             const Image *own = look >= 0x20 ? skin_pic(look, 3) : NULL;
             int plate = look >= 0x20 ? mod_car_base(look) : car;
-            if (own) draw_image(v->c, own, 0, 0, (float)own->w, (float)own->h, X(v, px), Y(v, py), S(v, pw), S(v, ph), 0);
+            if (spec) { /* (the lobby's spectator plate: black, SPECTATOR across it) */
+                draw_fill(v->c, X(v, px), Y(v, py), S(v, pw), S(v, ph), black, 255);
+                int ss = S(v, ph / 5);
+                while (ss > S(v, 4) && text_width("SPECTATOR", ss) > S(v, pw - 4)) ss--;
+                text_draw(v->c, "SPECTATOR", X(v, px + pw / 2) - text_width("SPECTATOR", ss) / 2,
+                          text_top_for_center(Y(v, py + ph / 2), ss), ss, WHITE);
+            } else if (own) draw_image(v->c, own, 0, 0, (float)own->w, (float)own->h, X(v, px), Y(v, py), S(v, pw), S(v, ph), 0);
             else if (plate >= 0 && plate < PROFILE_CHARACTERS && plates.px)
                 draw_image(v->c, &plates, plate * 128.0f, 0, 128, 64, X(v, px), Y(v, py), S(v, pw), S(v, ph), 0);
             else {
@@ -8086,7 +8202,7 @@ static void draw_vote_cards(const View *v, int top, int counts[3], int voted, in
                 text_draw(v->c, "?", X(v, px + pw / 2) - text_width("?", qs) / 2, text_top_for_center(Y(v, py + ph / 2), qs), qs, GRAY);
             }
             int tx = stack ? x + 8 : px + pw + 14, tw = stack ? sw - 16 : x + sw - 12 - tx, ns = stack ? 14 : 18;
-            snprintf(name, sizeof name, "%s", car >= 0 ? profile_character_name(car) : "Random");
+            snprintf(name, sizeof name, "%s", car >= 0 ? profile_character_name(car) : spec ? "Spectate" : "Random");
             upper(name);
             char line[64];
             snprintf(line, sizeof line, net_vote_lock[p] || net_vote_go ? "%s" : "< %s >", name);
@@ -8462,6 +8578,13 @@ static void draw_lobby_screen(const View *v, int sel, int online)
             char cont[4] = "", plat[4] = "";
             if (online && c->kind == LC_REMOTE && !c->host && c->mach1 > 0 && netplay_lobby())
                 ms = lobby_view(netplay_lobby())->m[(c->mach1 - 1) % SES_MAX_NODES].ping;
+            int mine = 0; /* (this machine's own players, a joiner's: its ping to the host as the host measures it, the one
+                           * the others see; Enough Boxes's 2026-12-01) */
+            if (online && c->kind == LC_PLAYER && netplay_lobby()) {
+                Lobby *ol = netplay_lobby();
+                int me = lobby_node(ol);
+                if (me >= 0 && me < SES_MAX_NODES && me != lobby_host_node(ol)) ms = lobby_view(ol)->m[me].ping, mine = 1;
+            }
             if (online && netplay_lobby() && (c->kind == LC_PLAYER || c->kind == LC_REMOTE)) { /* (where each machine plays) */
                 const LobbyMachine *lm = c->kind == LC_PLAYER ? NULL : &lobby_view(netplay_lobby())->m[(c->mach1 - 1) % SES_MAX_NODES];
                 snprintf(cont, sizeof cont, "%s", lm ? lm->region : lobby_region());
@@ -8475,6 +8598,7 @@ static void draw_lobby_screen(const View *v, int sel, int online)
             int netplay_assist_steps(int ping_ms); /* net/game_tm2.c */
             int assisted = ms > 0 && netplay_assist_steps(ms) > 0 && c->kind == LC_REMOTE && c->mach1 > 0 && netplay_lobby() &&
                            lobby_view(netplay_lobby())->m[(c->mach1 - 1) % SES_MAX_NODES].assist;
+            if (mine && ms > 0 && netplay_assist_steps(ms) > 0 && settings_ping_assist) assisted = 1;
             if (test_info && getenv("TM2PC_TEST_LOBBY_ASSIST")) assisted = netplay_assist_steps(ms) > 0; /* (tests) */
             /* (High Ping Assist on: blue, a high ping handled, its moves its own; the user's 2026-11-29) */
             TextColor pcol[3] = {assisted ? ASSIST_BLUE : ms < 100 ? PALE : ms <= 150 ? ORANGE : BAD, PALE, PALE};
@@ -9561,6 +9685,17 @@ static int run(PageId start)
                 delhold.frames = 0;
                 delhold.since = SDL_GetTicks();
             } else if (delhold.ready && (delhold.frames = (int)(SDL_GetTicks() - delhold.since)) >= DELETE_HOLD &&
+                       delhold.game_type == 2) { /* a replay */
+                if (rp_sel >= 0 && rp_sel < rp_n && replay_delete(rp_list[rp_sel].file))
+                    fprintf(stderr, "replays: deleted %s\n", rp_list[rp_sel].file);
+                rp_sel = -1;
+                delhold.active = 0;
+                closing_sound_now();
+                page = PAGE_REPLAYS;
+                build(page);
+                sel = first_selectable();
+                scroll = 0;
+            } else if (delhold.ready && (delhold.frames = (int)(SDL_GetTicks() - delhold.since)) >= DELETE_HOLD &&
                        delhold.game_type) {
                 if (battle_type_find(battle_match()->game_type, NULL) < 0 ||
                     !SDL_strcasecmp(battle_match()->game_type, battle_user(edit_index)->name))
@@ -9980,6 +10115,23 @@ static int run(PageId start)
                     memset(&delhold, 0, sizeof delhold);
                     delhold.active = 1;
                     delhold.game_type = 1;
+                } else if (r->act == ACT_RP_DELETE) {
+                    memset(&delhold, 0, sizeof delhold);
+                    delhold.active = 1;
+                    delhold.game_type = 2; /* (a replay) */
+                } else if (r->act == ACT_RP_RENAME && rp_sel >= 0 && rp_sel < rp_n) {
+                    name_start(0);
+                    naming.game_type = 10;
+                    naming.max = 40;
+                    snprintf(naming.text, sizeof naming.text, "%s", rp_list[rp_sel].named ? rp_list[rp_sel].name : "");
+                    naming.caps = !naming.text[0];
+                    if (!script) input_new_key();
+                    naming.prev = script ? b : input_pad_buttons();
+                } else if (r->act == ACT_RP_WATCH && rp_sel >= 0 && rp_sel < rp_n) { /* the title starts it (replay_launch) */
+                    replay_select_at(rp_list[rp_sel].file, rp_from);
+                    fprintf(stderr, "replays: watching %s\n", rp_list[rp_sel].file);
+                    closing_sound();
+                    open = 0;
                 }
                 dirty = 1;
                 pressed = 0;
@@ -10111,6 +10263,7 @@ static int run(PageId start)
                 opened_from[r->page] = sel;
                 came_from[r->page] = (int)page;
                 if (r->page == PAGE_MOD_LIST) mod_list_kind = r->arg; /* (Options > Mods: the kind chosen) */
+                if (r->page == PAGE_REPLAY) rp_sel = r->arg, rp_from = 0; /* (Options > Replays: the one chosen, from its start) */
                 if (r->page == PAGE_CONTROLS && (page == PAGE_LOBBY_PLAYER || page == PAGE_NET_PLAYER)) { /* a lobby's: that
                                                                      * player's controls; Back to their page, then the lobby */
                     lobby_controls = 1;
@@ -12675,7 +12828,14 @@ static int net_next_match(void)
     if (lobby_is_host(l)) {
         int i = net_next_entry;
         net_next_entry = -1;
-        if (i < 0) return -1;
+        if (i < 0 || i >= net_pl.n) return -1;
+        /* a team match next: the teams scrambled (the user's 2026-11-30): the players dealt out at random, at most one apart,
+         * before every playlist match after the first (the first: the lobby's teams) */
+        battle_match_override(&net_pl.e[i].match);
+        battle_type_override(&net_pl.e[i].type);
+        net_scramble_teams(l, 1); /* (no chat line: a playlist sets each match anew) */
+        battle_match_override(NULL);
+        battle_type_override(NULL);
         return net_play_entry(i) == NET_LAUNCH ? LOCAL_BATTLE : -1;
     }
     if (net_vote_winner < 0) return -1;
@@ -12815,6 +12975,34 @@ void ui_TitleScreen(CPU *c)
     load_art();
     if ((!M.live_input && !script) || !text_ready() || !bg_title.px) {
         F_8012DF84_orig(c); /* tests and tapes, or without the pictures: the game's own */
+        return;
+    }
+    { /* a replay (tests: TM2PC_REPLAY_PLAY): its battle loaded as it was, straight from here (vplus/replay.c) */
+        static int replay_tried;
+        uint32_t replay_launch(int *players);
+        int replay_pending(void); void replay_pending_clear(void);
+        int rp = 1;
+        uint32_t to = replay_pending() ? replay_launch(&rp) : 0;
+        (void)replay_tried;
+        replay_pending_clear(); /* (tests' file: once; Options > Replays and RESTART: each one asked for) */
+        if (to) {
+            int replay_battle_live(void);
+            play_players = rp;
+            battle_live = replay_battle_live(); /* (a tournament's level: the port's Challenge Match rules off, as it ran) */
+            battle_new_match = 1;
+            menu_loop_stop_all(0);
+            c->r[2] = to;
+            return;
+        }
+    }
+    if (replay_back) { /* a replay ended: Options > Replays again; Watch there starts the next one from here */
+        replay_back = 0;
+        from_title = 1;
+        menu_loop_start();
+        run_open_on = PAGE_REPLAYS;
+        run(PAGE_MAIN);
+        from_title = 0;
+        c->r[2] = TITLE_SCREEN;
         return;
     }
     if (net_return) { /* car select from Network Play's lobby: the lobby again (net_play: the music, one copy) */
@@ -13342,6 +13530,8 @@ void ui_ScreenWait(CPU *c)
     carsel_info_frames = 0;
 }
 
+static int carsel_in; /* the game's car select runs (ui_PadWait) */
+int ui_play_players(void) { return play_players; } /* (vplus/replay.c: the players on this PC) */
 void ui_CarSelect(CPU *c)
 {
     start_once();
@@ -13361,7 +13551,9 @@ void ui_CarSelect(CPU *c)
     if (on && humans == 2 && (vp_on(VP_CARSEL_MULTI) || tourney_pick || survival_pick)) { /* both at once, each with a car (3-4 players: always) */
         carsel_live_begin(vp_value(VP_CARSEL_MULTI) == 1, play_players);
     }
+    carsel_in = 1; /* (ui_PadWait: the wait after a pick) */
     F_801307EC_orig(c);
+    carsel_in = 0;
     if (carsel_live_on())
         fprintf(stderr, "car select (2 players, live): %s and %s, next %08x\n",
                 profile_character_name((int8_t)mem_r8(&M.cpu, GA(0x8016475Cu) + 8)),
@@ -13716,7 +13908,8 @@ static int carsel_live_car(int p) { return cs_byte(cs2[p & 3].car); }
 /* player p's car number in car select (a mod's own), -1 none: the carousel's models (vplus/mod_cars.c, decomp request 71, CAR_PROFILES.md) */
 int carsel_shown(int p)
 {
-    if (cl.on) return p < cl.n ? (cs_look(p) == LOOK_DT2 ? LOOK_DT2 : cs2[p & 3].car) : -1; /* (his second phase: its model) */
+    if (cl.on) return p < cl.n ? cs_look(p) : -1; /* (a skin's own model, his second phase's too: KinggzZ's, 2-4 players showed
+                                                    * the base car's) */
     int vp_carousel_look(void); /* vplus/fixes.c: the carousel's look (LOOK_DT2 too) */
     return carsel_active && p == 0 ? vp_carousel_look() : -1;
 }
@@ -13815,6 +14008,7 @@ static void carsel_live_begin(int split, int n)
         const char *q = getenv("TM2PC_TEST_CARSEL_CARS");
         for (int p = 0; p < cl.n && *q; p++) {
             cs2[p].car = atoi(q);
+            if (cs2[p].car >= 0x20) cs2[p].look = cs2[p].car, cs2[p].car = mod_car_base(cs2[p].look); /* (a skin: its car, worn) */
             q += strcspn(q, ",");
             if (*q) q++;
         }
@@ -15240,9 +15434,12 @@ void ui_PauseMenu(CPU *c)
     if (!guest_call(GA(0x8012CC04u), SETTINGS_BLOCK, 0, 0, 0))
         return;
     int pause_port = 0, back_from_rewind = pause_again >= 0;
+    int replay_playing(void), replay_pause_take(void); /* vplus/replay.c */
     if (pause_again >= 0) { /* back from photo mode rewind */
         pause_port = pause_again;
         pause_again = -1;
+    } else if (replay_playing()) { /* a replay: the viewer's Start (the game sees none: its frames as recorded) */
+        if (!replay_pause_take()) return;
     } else if (!guest_call(GA(0x80150CFCu), 8, 0, 0, 0)) {
         if (!(guest_call(GA(0x800D1C18u), 0, 0, 0, 0) && guest_call(GA(0x80150CFCu), 8, 1, 0, 0)))
             return;
@@ -15250,6 +15447,8 @@ void ui_PauseMenu(CPU *c)
     }
     last_pause_port = pause_port;
     in_pause = 1;
+    extern int rt_game_held; /* runtime/hle.c */
+    rt_game_held = replay_playing(); /* (a replay: the game's clock held while paused, its frames after as recorded) */
     uint64_t paused_at = M.vblanks; /* the game's clock stands still while paused (time limits, timers) */
     feats_flush(); /* what was done so far, kept */
     int w = 0, h = 0;
@@ -15285,6 +15484,7 @@ void ui_PauseMenu(CPU *c)
     if (!pause_rewinding) cd_audio_pause(0); /* (a rewind: the music waits) */
     if (chosen == 0) { /* resume: the music goes on, at the music volume */
         if (!pause_rewinding) set_serial_volume((int32_t)guest_call(GA(0x800D362Cu), 0, 0, 0, 0));
+        if (!replay_playing()) { /* (a replay: the game's pads left alone, its Start never seen) */
         guest_call(GA(0x80150C50u), 1, 0, 0, 0);
         /* as the game's pause: the pads read until every button is let go, so
          * the press that resumed is not seen as a new one (a Start pausing again) */
@@ -15293,6 +15493,7 @@ void ui_PauseMenu(CPU *c)
             guest_call(GA(0x80150E00u), 0, 0, 0, 0);
         }
         guest_call(GA(0x80150E00u), 0, 0, 0, 0);
+        }
     } else { /* quit: the battle ends */
         two_return = battle_live ? 0 : mem_r8(&M.cpu, SETTINGS_BLOCK + 4) >= 2 ? 2 : 1;
         music_call(3, 2);
@@ -15301,6 +15502,7 @@ void ui_PauseMenu(CPU *c)
     if (!pause_rewinding) { image_free(&pause_frame); pause_frame_gen++; } /* (a rewind: kept for the pause after it) */
     M.vblank_offset += M.vblanks - paused_at; /* (vp_gv, VSync(-1): the pause's VBlanks left out) */
     in_pause = 0;
+    rt_game_held = 0;
     fprintf(stderr, "pause: %s\n", chosen == 0 ? "resume" : "quit");
 }
 
@@ -15649,6 +15851,13 @@ static void duel_draw(int mode)
 void F_801290CC_orig(CPU *c);
 void ui_PadWait(CPU *c) /* padWaitConfirmOrTimeout(min, max) */
 {
+    if (carsel_in && !msg_on && c->r[4] == 30 && c->r[5] == 30) { /* car select, after a pick: the chosen face held 2.5 seconds
+        * (the game's own wait is half a second; on a PlayStation the globe's load from the disc kept the face up 3.1 s
+        * more, measured in DuckStation; loaded at once, the face flashed by: SG's 2026-11-30; 2.5 s, the user's) */
+        c->r[4] = c->r[5] = 150;
+        F_801290CC_orig(c);
+        return;
+    }
     uint32_t ra = c->r[31];
     if (!msg_inner && !msg_on && coop_duel_next() && bg_duel.px && ra >= GA(0x80136BB0u) && ra < GA(0x80136D98u)) {
         story_wait(duel_draw); /* the co-op win's screen: the duel's, as a story text */
@@ -15848,6 +16057,14 @@ void ui_ScrollText(CPU *c)
         battle_live = 0;
         net_unready();
         net_return = 1;
+        c->r[2] = TITLE_SCREEN_FN;
+    } else if (replay_playing() && !((mode == 1 || mode == 2) && replay_more_battles() && c->r[2] != TITLE_SCREEN &&
+                                     c->r[2] != TITLE_SCREEN_FN)) { /* a replay's end (a tournament's level with more recorded:
+                                    * on to the next, as its menu chose): Options > Replays again (its rules off: the
+                                    * player's own), or (RESTART, NEXT) the title starts it again */
+        replay_stop();
+        battle_live = 0;
+        replay_back = !replay_pending();
         c->r[2] = TITLE_SCREEN_FN;
     } else if (battle_live && (mode == 3 || mode == 4) && (M.live_input || script) && text_ready()) {
         if (trun.on) tour_end();
@@ -16417,7 +16634,7 @@ void ui_AiSelect(CPU *c)
     if (survival_on) { /* random distinct regular cars (and characters), Minion (or Dark Tooth) the last (round 10) */
         int n = mem_r8(&M.cpu, S + 5), used[BATTLE_DRIVERS + 1] = {0}, used_mod[128] = {0};
         for (int h = 0; h < mem_r8(&M.cpu, S + 4) && h < 2; h++) used[mem_r8(&M.cpu, S + 8 + (uint32_t)h) % (BATTLE_DRIVERS + 1)] = 1;
-        for (int h = 2; h < four_humans(); h++) used[four_car_of(h) % (BATTLE_DRIVERS + 1)] = 1; /* players 3-4 */
+        for (int h = 2; h < four_humans(); h++) if (four_car_of(h) >= 0) used[four_car_of(h) % (BATTLE_DRIVERS + 1)] = 1; /* players 3-16 (a car still -1: none; -1 % 15 wrote before the array: 16 players online crashed, the event tests 2026-11-30) */
         for (int i = 0; i < n; i++) {
             int car = survival_boss_on ? 14 : 13; /* (Dark Tooth loaded last: SURVIVAL.md 4.2) */
             if (i < n - 1) {
@@ -16448,7 +16665,7 @@ void ui_AiSelect(CPU *c)
                  vp_jugg_car_swap() && !trun.on;
     if (jforce && n > 1 && n >= cars_ai_max()) n--;
     for (int h = 0; h < humans; h++) used[mem_r8(&M.cpu, S + 8 + h) % (BATTLE_DRIVERS + 1)] = 1;
-    for (int h = 2; h < four_humans(); h++) used[four_car_of(h) % (BATTLE_DRIVERS + 1)] = 1; /* players 3-4 */
+    for (int h = 2; h < four_humans(); h++) if (four_car_of(h) >= 0) used[four_car_of(h) % (BATTLE_DRIVERS + 1)] = 1; /* players 3-16 (a car still -1: none; -1 % 15 wrote before the array: 16 players online crashed, the event tests 2026-11-30) */
     /* (a player drives Dark Tooth: online none of the computer cars may; offline the picked ones still come, each his
      * own key and head beside the player's, DARK_TOOTH_PLAYER.md 5; Random never adds him beside the player's) */
     int human_dt = used[TOUR_DARK_TOOTH];
@@ -18002,7 +18219,8 @@ static void scoreboard_frame(void)
             draw_fill(&sb, X(&v, bx), Y(&v, by), S(&v, bw), S(&v, bh), panel, 255);
             draw_fill(&sb, X(&v, bx), Y(&v, by), S(&v, bw), S(&v, 1.5f) > 1 ? S(&v, 1.5f) : 1, line, 255);
             lettering();
-            const char *legend[5] = {mode == 4 ? "FREECAM" : mode == 3 ? "CINEMATIC" : "SPECTATING",
+            int replay_playing(void); /* vplus/replay.c: a replay, its own word */
+            const char *legend[5] = {mode == 4 ? "FREECAM" : mode == 3 ? "CINEMATIC" : replay_playing() ? "REPLAY" : "SPECTATING",
                                      CROSS " = NEXT", CIRCLE " = BACK", /* (every camera: the free camera back to the chase) */
                                      mode == 4 ? SQUARE " = CHASE CAM" : mode == 3 ? (wp < 0 ? SQUARE " = FREECAM" : SQUARE " = CHASE CAM") : SQUARE " = CINEMATIC",
                                      TRIANGLE " = HIDE"};
@@ -18172,7 +18390,9 @@ backdrop_done:;
             int size = S(&v, 28), w = text_width(results_lines[i], size);
             text_draw(c, results_lines[i], X(&v, 320) - w / 2, text_top_for_center(Y(&v, 190 + i * 50), size), size, WHITE);
         }
-    const char *items[2] = {survival_on ? "RETRY" : "REMATCH", survival_on ? "QUIT" : "EXIT"};
+    int replay_more_battles(void); /* vplus/replay.c */
+    const char *items[2] = {replay_playing() ? (replay_more_battles() ? "NEXT" : "RESTART") : survival_on ? "RETRY" : "REMATCH",
+                            replay_playing() || survival_on ? "QUIT" : "EXIT"}; /* (a replay: from its start again, or out) */
     if (results_items[0]) items[0] = results_items[0], items[1] = results_items[1];
     for (int i = 0; i < 2 && items[i] && !results_no_choices; i++) { /* side by side */
         int size = S(&v, 24), cx = X(&v, 240 + i * 160), cy = Y(&v, 444), w = text_width(items[i], size);
@@ -18203,6 +18423,7 @@ static void net_vote_overlay(void)
     else net_vote_read();
     uint64_t started = SDL_GetTicks(), decided = 0;
     int auto_car = getenv("TM2PC_NET_AUTOCAR") ? atoi(getenv("TM2PC_NET_AUTOCAR")) : -2; /* tests: each player's car, locked */
+    int auto_spec = getenv("TM2PC_NET_VOTE_SPECTATE") != NULL;
     uint32_t starts = lobby_view(l)->starts;
     uint16_t prev[4] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
     Image canvas = {0, 0, NULL};
@@ -18224,11 +18445,12 @@ static void net_vote_overlay(void)
             if (net_vote_winner >= 0 || net_vote_mine[p] >= 0) net_vote_row[p] = 1; /* (voted: their car next) */
             if (net_vote_row[p] == 0 && net_vote_winner < 0) continue; /* (on the cards: the vote's own, below) */
             prev[p] = b;
-            int car = net_car[p], was = net_vote_lock[p];
+            int car = get_net_spectate(p) ? VOTE_SPECTATE : net_car[p], was = net_vote_lock[p];
             if (auto_car >= -1) pressed &= (uint16_t)~(B_CROSS | B_START); /* (tests: the script's presses not the lock) */
             if (auto_car >= -1 && !net_vote_lock[p] && SDL_GetTicks() - started > 3000) { /* (tests: the car, its first skin
                                                                                        * with TM2PC_NET_AUTOSKIN, selected) */
-                if (car != auto_car) car = auto_car;
+                int want = auto_spec ? VOTE_SPECTATE : auto_car; /* (tests: TM2PC_NET_VOTE_SPECTATE, Spectate picked) */
+                if (car != want) car = want;
                 else if (getenv("TM2PC_NET_AUTOSKIN") && !mod_is_look(vote_look(p)) && vote_has_looks(car)) pressed = B_DOWN;
                 else pressed = B_CROSS;
             }
@@ -18245,19 +18467,21 @@ static void net_vote_overlay(void)
                     menu_sound(0);
                 }
             }
-            if (pressed & (B_LEFT | B_RIGHT)) { /* the next car this profile has (-1: random) */
+            if (pressed & (B_LEFT | B_RIGHT)) { /* the next car this profile has (-1: random; then Spectate) */
                 int dir = pressed & B_LEFT ? -1 : 1;
                 for (int k = 0; k < 64; k++) {
                     car += dir;
-                    if (car < -1) car = PROFILE_CHARACTERS - 1;
-                    if (car >= PROFILE_CHARACTERS) car = -1;
-                    if (car == -1 || (cs_available(car) && net_driver_ok(car))) break;
+                    if (car < VOTE_SPECTATE) car = PROFILE_CHARACTERS - 1;
+                    if (car >= PROFILE_CHARACTERS) car = VOTE_SPECTATE;
+                    if (car < 0 || (cs_available(car) && net_driver_ok(car))) break;
                 }
                 net_vote_lock[p] = 0;
                 menu_sound(0);
             }
             if (pressed & (B_CROSS | B_START)) { net_vote_lock[p] = !net_vote_lock[p]; menu_sound(1); }
-            if (car != net_car[p]) { /* (the lobby has it: the host's next start takes it; its own look) */
+            /* Spectate (the user's 2026-11-30): the lobby's, on from the next match until a car is picked on a later vote */
+            if ((car == VOTE_SPECTATE) != get_net_spectate(p)) set_net_spectate(p, car == VOTE_SPECTATE);
+            if (car != VOTE_SPECTATE && car != net_car[p]) { /* (the lobby has it: the host's next start takes it; its own look) */
                 net_car[p] = car;
                 if (net_skin[p] >= 0) { net_skin[p] = -1; lobby_set_skin(l, p, -1); net_skin_sent[p] = -1; }
                 int team = net_teams() ? get_net_team(p) : -1;
@@ -18267,7 +18491,7 @@ static void net_vote_overlay(void)
             if (net_vote_lock[p] != was) {
                 lobby_set_vote(l, p, net_vote_round & 0xFF, vote_enc(net_vote_mine[p], net_vote_lock[p]));
                 fprintf(stderr, "network: player %d's car %s: %s%s%s\n", p + 1, net_vote_lock[p] ? "selected" : "open",
-                        car >= 0 ? profile_character_name(car) : "random", vote_look(p) >= 0x20 ? ", skin " : "",
+                        car >= 0 ? profile_character_name(car) : car == VOTE_SPECTATE ? "spectate" : "random", vote_look(p) >= 0x20 ? ", skin " : "",
                         vote_look(p) >= 0x20 && mod_car_name(vote_look(p)) ? mod_car_name(vote_look(p)) : "");
             }
         }
@@ -18839,6 +19063,12 @@ static int battle_results(int result, int mode)
     void spu_all_keys_off(void); /* runtime/hw.c: and every voice off (loops the stop missed: lava, an engine) */
     spu_all_keys_off();
     int w = 0, h = 0;
+    { /* a server's playlist, a player watching (a spectator, out of lives): the spectating banner (the overlay then) left
+       * out of the frame the scoreboard and the vote's screen are drawn over (the user's 2026-11-30: kept clean) */
+        int watch = vp_spectating();
+        for (int p = 0; p < 4; p++) watch |= vp_watching(p);
+        if (watch && netplay_in_match() && net_pl.on && netplay_lobby()) Psyz_VideoSetOverlay(NULL, 0, 0, NULL, 0);
+    }
     unsigned char *shot = ui_capture_clean(&w, &h);
     image_free(&pause_frame); pause_frame_gen++;
     if (shot) { pause_frame.w = w; pause_frame.h = h; pause_frame.px = shot; pause_frame_gen++; }
@@ -18850,6 +19080,8 @@ static int battle_results(int result, int mode)
         display_hold = 0;
         Psyz_VideoSetDisplayRGB24Fill(1);
     }
+    void replay_battle_over(const char *result); /* vplus/replay.c: the battle's last frames and its result */
+    replay_battle_over(title);
     fprintf(stderr, "challenge match: %s\n", title);
     for (int i = 0; i < match_cars(); i++) {
         char name[48];
@@ -18960,6 +19192,14 @@ static int battle_results(int result, int mode)
     while (input_menu_buttons(&menu_key) && !script) ui_vsync();
     display_to_game(&canvas);
     image_free(&canvas);
+    if (replay_playing()) { /* a replay: RESTART plays it again from its start; QUIT, Options > Replays (the runner quits) */
+        void replay_restart_request(void), replay_next_request(void);
+        int replay_more_battles(void);
+        int more = replay_more_battles();
+        if (!chosen) { if (more) replay_next_request(); else replay_restart_request(); } /* (NEXT: its next battle) */
+        fprintf(stderr, "replay: %s\n", chosen ? "quit" : more ? "next battle" : "restart");
+        return 1;
+    }
     fprintf(stderr, "challenge match: %s\n", chosen ? "back to its page" : "rematch");
     return chosen;
 }

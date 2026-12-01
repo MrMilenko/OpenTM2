@@ -139,6 +139,7 @@ add_executable(tm2pc
     src/vplus/hill_spots.c
     src/vplus/secret_routes.c
     src/vplus/killcam.c
+    src/vplus/replay.c
     src/vplus/podium.c
     src/vplus/humans.c
     src/vplus/render_stats.c
@@ -197,7 +198,7 @@ if(WIN32)
     target_link_libraries(tm2pc PRIVATE ws2_32 winhttp) # net/net_udp.c; runtime/update.c
 endif()
 # The version (runtime/update.c compares it with the newest release's tag); the updater's zips (miniz, MIT, 3.0.2)
-set(TM2PC_VERSION "v1.1.3")
+set(TM2PC_VERSION "v1.1.4")
 target_compile_definitions(tm2pc PRIVATE TM2PC_VERSION="${TM2PC_VERSION}")
 target_include_directories(tm2pc PRIVATE third_party/miniz)
 set_source_files_properties(third_party/miniz/miniz.c PROPERTIES COMPILE_OPTIONS "-w")

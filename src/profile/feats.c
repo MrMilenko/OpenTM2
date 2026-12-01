@@ -57,10 +57,13 @@ void feats_clear(int player)
 }
 
 extern int killcam_replaying;
+/* nothing counted while the kill cam or a replay plays a battle again (vplus/replay.c: watching one never adds to the
+ * viewer's profile) */
+static int not_counting(void) { int replay_playing(void); return killcam_replaying || replay_playing(); }
 void feat_add(int player, FeatCounter c, int n)
 {
     player = local_of(player);
-    if (killcam_replaying) return;
+    if (not_counting()) return;
     if (!valid(player) || c >= FEAT_COUNTERS) return;
     feats[player].count[c] += (uint32_t)n;
     feats[player].stat[online][feat_stat[c]] += (uint32_t)n;
@@ -71,7 +74,7 @@ void feat_add(int player, FeatCounter c, int n)
 void feat_set(int player, FeatFlag f)
 {
     player = local_of(player);
-    if (killcam_replaying) return;
+    if (not_counting()) return;
     if (!valid(player) || f >= FEAT_FLAGS) return;
     if (!(feats[player].flags & (1ull << f))) {
         feats[player].flags |= 1ull << f;
@@ -88,7 +91,7 @@ void stats_online(int on) { online = on ? STATS_ONLINE : STATS_LOCAL; }
 void stat_add(int player, StatCounter s, int n)
 {
     player = local_of(player);
-    if (killcam_replaying || !valid(player) || s >= STAT_COUNT || n <= 0) return;
+    if (not_counting() || !valid(player) || s >= STAT_COUNT || n <= 0) return;
     feats[player].stat[online][s] += (uint32_t)n;
     dirty[player] = 1;
     if (s != STAT_SECONDS && s != STAT_DAMAGE) fprintf(stderr, "stats: player %d: %s %u\n", player + 1, stat_keys[s], feats[player].stat[online][s]);
@@ -96,7 +99,7 @@ void stat_add(int player, StatCounter s, int n)
 void stat_best_low(int player, StatCounter s, int v)
 {
     player = local_of(player);
-    if (killcam_replaying || !valid(player) || s >= STAT_COUNT || v <= 0) return;
+    if (not_counting() || !valid(player) || s >= STAT_COUNT || v <= 0) return;
     uint32_t cur = feats[player].stat[online][s];
     if (cur && (uint32_t)v >= cur) return;
     feats[player].stat[online][s] = (uint32_t)v;
@@ -106,7 +109,7 @@ void stat_best_low(int player, StatCounter s, int v)
 void stat_best(int player, StatCounter s, int v)
 {
     player = local_of(player);
-    if (killcam_replaying || !valid(player) || s >= STAT_COUNT || v <= 0) return;
+    if (not_counting() || !valid(player) || s >= STAT_COUNT || v <= 0) return;
     if ((uint32_t)v <= feats[player].stat[online][s]) return;
     feats[player].stat[online][s] = (uint32_t)v;
     dirty[player] = 1;

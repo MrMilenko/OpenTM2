@@ -69,6 +69,7 @@ typedef struct {
     int sudden_death_start;            /* when the countdown starts: SD_START_x (the user's 2026-11-27) */
     int team_lives;                    /* Last Car Standing with teams: each team's extra lives pooled (the user's 2026-11-27) */
     int mines;                         /* how long a mine stays: MINES_x (decomp request 127) */
+    int turbo_random;                  /* a turned-off pickup may come up as turbo too (Boxes's 2026-11-30) */
 } GameType;
 enum { MINES_AFTER_DEATH, MINES_AFTER_LAID, MINES_NEVER, MINES_COUNT }; /* removed 15 s after its owner's car is destroyed (the
                                                             * default), 15 s after it was laid, or never (the user's

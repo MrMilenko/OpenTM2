@@ -151,6 +151,10 @@ def main():
         e = dict(os.environ, CB_DEV=str(REPO / 'build' / dev), CB_OUT=str(REPO / 'build' / 'test-net'), NET_NAME='lobby_' + dev,
                  SDL_AUDIO_DRIVER='dummy', SDL_WINDOW_ACTIVATE_WHEN_SHOWN='0', SDL_WINDOW_ACTIVATE_WHEN_RAISED='0')  # (the same kills: which have fired comes with the host's state)
         e.update(NET_ONE_SCRIPT=W(a.rejoin * 5) + ',' + JOIN, NET_ONE_PAD=pads[0])
+        for me in a.machine_env:  # (its own environment too, as machine players + 1: the same test hooks as the others')
+            mk, kv = me.split(':', 1)
+            if int(mk) == a.players + 1:
+                e[kv.split('=', 1)[0]] = kv.split('=', 1)[1].replace('{DEV}', str(REPO / 'build' / dev))
         runs.append(subprocess.Popen([sys.executable, __file__, '--secs', str(a.secs), '--one', 'env', 'env'],
                                      env=e, stdout=subprocess.PIPE, text=True))
     outs = [Path(p.communicate()[0].strip().splitlines()[-1]) for p in runs]

@@ -96,6 +96,7 @@ extern const VpChangeId vp_menu_order[VP_COUNT]; /* the Options page's (and tm2p
 extern const char *const vp_category_names[VP_CAT_COUNT];
 
 int vp_on(VpChangeId id);
+int vp_online_rules(void); /* an online match, or a replay of one: the online rules */
 int vp_retired(int id); /* taken out of the game: never on, not offered */
 unsigned vp_balance_word(void);
 unsigned vp_balance_word2(void); /* the decomp's portBalance2 bits (request 124) */ /* the balancing rules on, as the decomp's portBalance bits (requests 40-41) */

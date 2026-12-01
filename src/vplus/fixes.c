@@ -143,7 +143,7 @@ void vp_vblank(void)
     ui_menu_music_vblank();
     wide_vblank();
     int netplay_in_match(void); /* net/game_tm2.c */
-    if (!netplay_in_match()) vp_dt_offer_apply(); /* (not during an online match: the word is in the match's state, the
+    if (!vp_online_rules()) vp_dt_offer_apply(); /* (not during an online match: the word is in the match's state, the
                 * host's on every machine, and a joiner with every ending made it differ each step, as profile_hooks.c's
                 * unlock flags did; vp_dt_offer_apply at the match's start instead) */
     /* portVisual bit 6 (decomp request 72, HIDDEN_AREAS.md): the hidden areas (Paris's church) drawn from anywhere, only while the depth
@@ -356,7 +356,7 @@ void F_800D1C70_orig(CPU *c);
 void vp_WorldLoadStartObjects(CPU *c)
 {
     int netplay_in_match(void); /* net/game_tm2.c */
-    if ((vp_on(VP_GLACIER_FIRE) || netplay_in_match()) && (int)guest_call(GA(0x80129AF8u), 0, 0, 0, 0) == 6) {
+    if ((vp_on(VP_GLACIER_FIRE) || vp_online_rules()) && (int)guest_call(GA(0x80129AF8u), 0, 0, 0, 0) == 6) {
         uint32_t a0 = c->r[4], a1 = c->r[5]; /* (guest_call may use the argument registers) */
         int moved = glacier_fire_move(c);
         c->r[4] = a0, c->r[5] = a1;
@@ -1332,6 +1332,9 @@ void vp_InstallImage(CPU *c) /* assetInstallImage(buf, group) */
 {
     uint32_t ra = c->r[31];
     if (ra >= SESSION_LOAD_START && ra < SESSION_LOAD_END && c->r[4] != LOAD_BASE && car_model_last) c->r[4] = car_model_last;
+    if (mem_r32(c, c->r[4]) != 0x50535844u) /* (not an image: the game's exit(-1) next; the log says which, 16 players' 2026-11-30) */
+        fprintf(stderr, "install image: not an image at %08X (%08X %08X; group %d, from %08X, the last car model %08X)\n",
+                c->r[4], mem_r32(c, c->r[4]), mem_r32(c, c->r[4] + 4), (int)c->r[5], ra, car_model_last);
     F_80120EF4_orig(c);
 }
 
@@ -1389,12 +1392,13 @@ int vp_pickup_id(int id)
         if (base == PICKUP_ID[w] && !((t->weapons >> w) & 1)) off = 1;
     if (!off) return id;
     if (t->mode == MODE_GUN_GAME && !ui_survival()) return PICKUP_NOTHING + keep; /* (Gun Game: the level's weapon only) */
-    int on[BATTLE_WEAPONS + 1], n = 0; /* turned off: one of the weapons on, at random (none on: nothing) */
+    int on[BATTLE_WEAPONS + 2], n = 0; /* turned off: one of the weapons on, at random (none on: nothing) */
     for (int k = 0; k < BATTLE_WEAPONS; k++) if ((t->weapons >> k) & 1) on[n++] = k;
     if (t->special_pickups && t->specials) on[n++] = -1; /* or a special */
+    if (t->turbo_random && t->turbo) on[n++] = -2; /* or a turbo (the game type's Turbo in random, Boxes's 2026-11-30) */
     if (!n) return PICKUP_NOTHING + keep;
     int pick = on[(int)vp_rand() % n];
-    return pick < 0 ? PICKUP_SPECIAL + keep : PICKUP_ID[pick] + keep;
+    return pick == -1 ? PICKUP_SPECIAL + keep : pick == -2 ? 430 + keep : PICKUP_ID[pick] + keep;
 }
 
 /* the ammo per pickup, and the respawn period, as each arena starts */
@@ -1431,7 +1435,7 @@ int vp_draw_distance(void)
     static int test = -2; /* tests: TM2PC_DRAW_DISTANCE=0-2, online too */
     if (test == -2) test = getenv("TM2PC_DRAW_DISTANCE") ? atoi(getenv("TM2PC_DRAW_DISTANCE")) % 3 : -1;
     if (test >= 0) return test;
-    return netplay_in_match() ? 2 : settings_video.draw_distance % 3;
+    return vp_online_rules() ? 2 : settings_video.draw_distance % 3;
 }
 void vp_win_reset(void);
 void vp_battle_round(void)
@@ -1551,7 +1555,7 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
          * online, but the type kept them, and they fired; Ryupichu's, v1.0.19) */
         int ui_custom_tour_on(void), netplay_in_match(void);
         unsigned allowed = ui_custom_tour_on() ? ~0u : t->energy;
-        if (netplay_in_match()) allowed &= ~BATTLE_ONLINE_NEVER_ENERGY;
+        if (vp_online_rules()) allowed &= ~BATTLE_ONLINE_NEVER_ENERGY;
         if (kind >= 100 && kind <= 106 && bit[kind - 100] >= 0 && !((allowed >> bit[kind - 100]) & 1) && mem_r8(c, req)) {
             if (c->r[5] & 0xFF) mem_w8(c, GA(0x80180A04u), 1); /* the "can't" sound, as the game's */
             mem_w8(c, req, 0);
@@ -1576,7 +1580,7 @@ void vp_EnergyAttack(CPU *c) /* weaponFireEnergyAttack(car, human) */
      * the shield worked only once the freeze ran out mid-grab (players' "inconsistent", 2026-11-30). Their freeze is
      * lifted for this call only (case 103 never reads it; the hold goes on); an ice freeze (+0x168) or a dead car not */
     int netplay_in_match(void);
-    int held = asked && (netplay_in_match() || vp_on(VP_BAL_HELD_SHIELD)) && (int8_t)mem_r8(c, car + 0x7D4) == 103 &&
+    int held = asked && (vp_online_rules() || vp_on(VP_BAL_HELD_SHIELD)) && (int8_t)mem_r8(c, car + 0x7D4) == 103 &&
                mem_r8(c, car + 0xA9) && !mem_r8(c, car + 0x9C) && !mem_r16(c, car + 0x168) &&
                (mem_r8(c, car + 0xB9) || mem_r8(c, car + 0xB2));
     if (held) mem_w8(c, car + 0xA9, 0);
@@ -2836,6 +2840,27 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
         if (!p) break;
         p++;
     }
+    static int rico_test = -1; /* tests: TM2PC_TEST_RICO=1, the ricochets in flight (the decomp's pool, request 132) */
+    if (rico_test < 0) rico_test = getenv("TM2PC_TEST_RICO") != NULL;
+    if (rico_test) {
+        static uint32_t pool;
+        static int most, n_slots;
+        if (!pool) pool = GA(0x80184860u), n_slots = 64, /* (the retail pool's address: moved and grown) */
+                   fprintf(stderr, "test: ricochet pool at %08X\n", pool);
+        if (pool) {
+            int humans = (int)mem_r32(&M.cpu, GA(0x80181014u)), ais = (int)mem_r32(&M.cpu, GA(0x8018101Cu));
+            for (int i = 0; i < humans + ais; i++) { /* (every car: 5 ricochets, selected: id 6) */
+                uint32_t w = i < humans ? HUMAN_REC(i) + 0x7C8u : AI_REC(i - humans) + 0x808u;
+                if (i >= humans && i - humans >= cars_ai_max()) break;
+                mem_w16(&M.cpu, w + 0x0E + 12, 5);
+                mem_w16(&M.cpu, w + 0x22, 5);
+                mem_w8(&M.cpu, w + 0x0D, 6);
+            }
+            int live = 0; /* (the table: n slot pointers, then n shots of 48 bytes, life at +4) */
+            for (int k = 0; k < n_slots; k++) live += (int16_t)mem_r16(&M.cpu, pool + 4u * n_slots + 48u * k + 4) > 0;
+            if (live > most) most = live, fprintf(stderr, "test: ricochets in flight: %d (most so far)\n", live);
+        }
+    }
     static const char *list;
     static int read;
     if (!read) read = 1, list = getenv("TM2PC_TEST_KILL");
@@ -2847,8 +2872,8 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
         const char *at = strchr(p, '@');
         if (!at) break;
         unsigned long long v = strtoull(at + 1, NULL, 10);
-        int alive = who >= 1 && who <= 4 ? !mem_r8(&M.cpu, HUMAN_REC(who - 1) + 0x9C) : who >= 50 && who < 59 && ai_alive(who - 50);
-        if (alive && vp_gv() >= v && !(fired & (1u << n))) { /* 1-2 a player, 50+k computer car k */
+        int alive = who >= 1 && who <= CARS_HUMANS_MAX ? !mem_r8(&M.cpu, HUMAN_REC(who - 1) + 0x9C) : who >= 50 && who < 59 && ai_alive(who - 50);
+        if (alive && vp_gv() >= v && !(fired & (1u << n))) { /* 1-16 a player, 50+k computer car k */
             fired |= 1u << n;
             fprintf(stderr, "test: destroying car %d at %llu\n", who, (unsigned long long)M.vblanks);
             if (getenv("TM2PC_TEST_FEED")) /* tests: a feed line as if player 1 had killed it with this attack (A_*) */
@@ -3544,9 +3569,10 @@ int vp_watching(int player) /* player watching in split screen (their banner): 0
     if (player < 0 || player > 3 || !wv[player].on || wv[player].hide >= 2 || one_view()) return 0; /* (one view: vp_spectating's) */
     return 1 + wv[player].cinema;
 }
-static int watch_eligible_human(int p, int o) /* player o, for view p's player to watch: driving */
+int replay_playing(void); /* vplus/replay.c */
+static int watch_eligible_human(int p, int o) /* player o, for view p's player to watch: driving (a replay: its own too) */
 {
-    return o >= 0 && o < CARS_HUMANS_MAX && o != humans_of_slot(p) && (int)mem_r32(&M.cpu, GA(0x80181014u)) > o && !vp_player_out(o) &&
+    return o >= 0 && o < CARS_HUMANS_MAX && (o != humans_of_slot(p) || replay_playing()) && (int)mem_r32(&M.cpu, GA(0x80181014u)) > o && !vp_player_out(o) &&
            !mem_r8(&M.cpu, HUMAN_REC(o) + 0x9C);
 }
 /* The chase camera of a player watching, put on the car watched at once (carSetViewMode 7: its position the watched
@@ -3775,8 +3801,20 @@ static void cam_watch_check(void) /* a watching chase camera far from the car wa
         watch_snap(v, "far from it");
     }
 }
+/* A replay (vplus/replay.c): the viewer's cameras are the watching's (X / O the next / the one before, every player and
+ * computer car; Square chase, cinematic, the free camera; Triangle the HUD), from its first frame on the recording
+ * player's own car. Only the view: the cars' state is the replay's */
+static void replay_watch(void)
+{
+    if (!replay_playing() || !feats_in_battle() || killcam_replaying) return;
+    if (wv[0].on || getenv("TM2PC_TEST_REPLAY_NO_WATCH")) return; /* (tests: the recording's own view) */
+    int own = humans_view_human(0);
+    watch_begin_view(0, own);
+    if (own >= 0 && own < CARS_HUMANS_MAX && !mem_r8(&M.cpu, HUMAN_REC(own) + 0x9C)) wv[0].human = own; /* (their own car first) */
+}
 static void watch_frame(void) /* the delayed starts of watching */
 {
+    replay_watch();
     watcher_frame();
     /* a view watching: its record's view on the car watched (7) every step, re-runs too. The record's camera bytes are
      * rolled back with the state (and a host state brings the host's), the watch (wv[]) is this machine's alone: a

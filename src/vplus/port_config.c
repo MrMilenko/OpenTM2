@@ -61,12 +61,12 @@ void port_config_sync(void)
         /* online, on every machine: the step itself advances the effects, the level's animations (their frames hold
          * walls the cars hit: decomp request 51 (ONLINE_ROLLBACK.md)) and the animators' random numbers, not each machine's drawing
          * (ONCE_PER_STEP, ANIM_IN_STEP, VISUAL_RAND: ONLINE_ROLLBACK.md 11, 13); offline as retail */
-        int netplay_in_match(void), netplay_rollback(void); /* net/game_tm2.c */
+        int netplay_in_match(void), netplay_rollback(void), replay_online(void); /* net/game_tm2.c, vplus/replay.c */
         /* ROUND_CLEAN (0x800, request 60, ONLINE_ROLLBACK.md) offline too: a projectile still flying as a match ended flew on in the next
          * one (the user's 2026-10-30: Sweet Tooth's special fired as the last match ended, in flight at the next spawn) */
-        mem_w32(&M.cpu, rb_options, o | (getenv("TM2PC_RETAIL_TICKS") ? 0u : 1u) | (netplay_in_match() ? 0x1Cu : 0u) |
+        mem_w32(&M.cpu, rb_options, o | (getenv("TM2PC_RETAIL_TICKS") ? 0u : 1u) | (vp_online_rules() ? 0x1Cu : 0u) |
                                         (getenv("TM2PC_NO_ROUND_CLEAN") ? 0u : 0x800u) |
-                                        (getenv("TM2PC_TEST_RERUN") || netplay_rollback() ? 0x97Du : 0u)); /* (rollback: steps run
+                                        (getenv("TM2PC_TEST_RERUN") || netplay_rollback() || replay_online() ? 0x97Du : 0u)); /* (rollback: steps run
                                          * again, the step first then the drawing, no sound or palette upload while re-run:
                                          * net/rb_state.c; tests too; ROUND_CLEAN, request 60 (ONLINE_ROLLBACK.md): no missile of an earlier
                                          * round steers in the next one's first steps, at an object each machine binds
@@ -120,7 +120,7 @@ void port_config_sync(void)
     int netplay_in_match(void);
     static int no_precise = -1; /* (tests: as the plain build) */
     if (no_precise < 0) no_precise = getenv("TM2PC_NO_PRECISE_C") && strcmp(getenv("TM2PC_NO_PRECISE_C"), "0");
-    mem_w8(&M.cpu, rc_port_config + PCFG_PRECISE, gte_precise_on && !no_precise && !netplay_in_match() ? 1 : 0);
+    mem_w8(&M.cpu, rc_port_config + PCFG_PRECISE, gte_precise_on && !no_precise && !vp_online_rules() ? 1 : 0);
 }
 
 /* Subpixel places the variant's C computed for vertices it projects without the GTE (effect sprites: decomp/

@@ -54,6 +54,7 @@ static struct {
     char music[700]; /* its own music file ("": none) */
 } ma;
 static int chosen; /* a mod arena is chosen (ma filled) */
+static char chosen_uid[40]; /* its mod's uid (a replay's battle names it) */
 
 static void trim(char *s)
 {
@@ -153,6 +154,7 @@ int mod_arena_choose(const char *id)
             if (f) fclose(f), snprintf(ma.music, sizeof ma.music, "%s", path);
         }
         chosen = 1;
+        snprintf(chosen_uid, sizeof chosen_uid, "%s", m->uid);
         fprintf(stderr, "mod arena: %s (%s): %d route points, %d starts, %d sections, %d surfaces, %d teleporters\n", ma.name, m->id,
                 ma.points, ma.nstarts, ma.sections, ma.surfaces, ma.warps);
         return 1;
@@ -215,6 +217,7 @@ static int lineup_tim(CPU *c, uint32_t dest)
     return 1;
 }
 const char *mod_arena_dir(void) { return chosen ? ma.dir : ""; }
+const char *mod_arena_uid(void) { return chosen ? chosen_uid : ""; }
 int mod_arena_file(CPU *c, uint32_t dest, const char *name)
 {
     if (chosen && !SDL_strcasecmp(name, "SCREEN\\SHOWOPS13.TIM")) return lineup_tim(c, dest);

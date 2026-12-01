@@ -731,12 +731,21 @@ void vp_CarViewHotkeys(CPU *c) /* carViewHotkeys(car): its split toggle with 3 p
 /* Online, the host's state in place (net/game_tm2.c): this machine's own split and views again. The state brought the
  * host's (one view for its one player): a split screen PC here with 2-4 players drew one view, half of it over the menu's
  * last picture (the user's 2026-11-26). Nothing for one player here. */
+void four_one_view_again(void) /* (net/game_tm2.c: watching, one player here: a split host's split undone) */
+{
+    if (humans_local_count() >= 2 || !mem_r32(&M.cpu, VIEW_SPLIT)) return;
+    guest_call(GA(0x800D1C24u), 0, 0, 0, 0); /* viewSetSplitMode */
+    guest_call(GA(0x800FB0B0u), 0, 0, 0, 0); /* hudInitPanels */
+    fprintf(stderr, "views: one view again (watching: the host's split came with its state)\n");
+}
 void four_views_again(void)
 {
     int local = humans_local_count();
-    if (local < 2) return;
-    uint32_t mode = local == 2 ? (settings_video.split == 1 ? 2u : 1u) : 2u; /* (viewSetSplitMode; its hook, fixes.c, picks
-                                                                              * the rest: 3-4 players' own) */
+    if (local < 2 && !mem_r32(&M.cpu, VIEW_SPLIT)) return; /* (one player here, one view already) */
+    /* one player here and a host with a split screen: its split came with its state, this machine's screen cut in two, its
+     * bottom half another view (Vossik's 2026-12-01); one view again (the hook gives 0 for one player) */
+    uint32_t mode = local < 2 ? 0u : local == 2 ? (settings_video.split == 1 ? 2u : 1u) : 2u; /* (viewSetSplitMode; its hook,
+                                                                              * fixes.c, picks the rest: 3-4 players' own) */
     guest_call(GA(0x800D1C24u), mode, 0, 0, 0); /* viewSetSplitMode */
     if (four_vn()) four_views_create();
     guest_call(GA(0x800FB0B0u), 0, 0, 0, 0);    /* hudInitPanels */

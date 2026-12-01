@@ -388,6 +388,7 @@ void rt_frame_boundary(void)
 
 unsigned long long rt_vblanks_now(void) { return (unsigned long long)M.vblanks; } /* (tests: gpu_psyz.c's logs) */
 int rt_fast_forward; /* vplus/killcam.c: photo mode rewind seeking: the frames as fast as they run */
+int rt_speed = 100;  /* vplus/replay.c: a replay's speed (percent: 50, 100, 200, 400) */
 void rt_pace_wait(void);
 void rt_pace_vblank(void)
 {
@@ -412,6 +413,11 @@ void rt_pace_vblank(void)
         bench = getenv("TM2PC_BENCH") && sscanf(getenv("TM2PC_BENCH"), "%llu,%llu,%c", &b0, &b1, &p) >= 2;
         paced = p == 'p';
     }
+    if (rt_speed > 100) { /* a replay faster: only every 2nd (4th) VBlank waited for */
+        static unsigned k;
+        if (++k % (unsigned)(rt_speed / 100)) return;
+    }
+    if (rt_speed == 50) rt_pace_wait(); /* (half speed: two waits) */
     if (bench) {
         if (M.vblanks == b0) t0 = now_seconds();
         if (M.vblanks == b1 && t0 > 0) {

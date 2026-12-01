@@ -219,11 +219,16 @@ static int mod_slot(void)
  * it is another arena's track instead, picked at random when the arena loads (cd_audio.c: music_remap). */
 static int mod_arena_track = -1; /* (the track the game asks for: Holland's) */
 static int mod_music_level;      /* (the arena whose track plays instead: 1..8) */
+static int mod_music_next;       /* (a replay's: the track it had, 1..8; 0 at random) */
+int music_mod_level(void) { return mod_music_level; }        /* (vplus/replay.c: recorded with the battle) */
+void music_mod_level_next(int level) { mod_music_next = level; } /* (vplus/replay.c: the next mod arena's, as recorded) */
 void music_mod_arena_loaded(void)
 {
     if (!tracks_known) find_tracks();
     mod_arena_track = slots[MOD_ARENA_PLAYS_AS - 1].track;
     mod_music_level = 1 + (int)(SDL_GetTicks() % 8); /* (the music only: no game state, not SDL_rand's online sequence) */
+    if (mod_music_next >= 1 && mod_music_next <= 8) mod_music_level = mod_music_next;
+    mod_music_next = 0;
     fprintf(stderr, "music: a mod arena: %s\n", mod_arena_music()[0] ? mod_arena_music() : slots[mod_music_level - 1].name);
 }
 int music_remap(int track, uint32_t *lba)

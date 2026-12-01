@@ -344,6 +344,8 @@ uint32_t netplay_input(int kind, int player, uint32_t live); /* net/game_tm2.c *
 uint32_t killcam_input(int kind, int player, uint32_t live)
 {
     live = netplay_input(kind, player, live); /* (online: every machine's agreed input) */
+    uint32_t replay_input(int kind, int player, uint32_t live); /* vplus/replay.c: a replay playing, its inputs */
+    live = replay_input(kind, player, live);
     if (player < 0 || player > 15 || kind < 0 || kind > 3 || !in_battle_now) return live;
     uint32_t i = (uint32_t)((rw ? rw_frame : state == 2 ? replay_frame : frame_no - (rerun_back > 0 ? (uint64_t)rerun_back : 0)) % REC);
     if (state == 2 || rw) {
@@ -357,6 +359,17 @@ uint32_t killcam_input(int kind, int player, uint32_t live)
     return live;
 }
 
+/* replays (vplus/replay.c): a frame's inputs as recorded (and run again: a rolled-back frame's last), and the cars' hash
+ * it ended with, while the ring still holds it; 0 gone */
+int killcam_rec_get(uint64_t frame, uint32_t v[16][4], uint8_t set[16][4], uint32_t *hash)
+{
+    if (frame >= frame_no || frame_no - frame >= REC) return 0;
+    uint32_t i = (uint32_t)(frame % REC);
+    memcpy(v, rec[i], sizeof rec[i]);
+    memcpy(set, rec_set[i], sizeof rec_set[i]);
+    *hash = rec_hash[i];
+    return 1;
+}
 void killcam_destroyed(int own, int killer) /* feat_hooks.c: a car destroyed */
 {
     if (state >= 2 || rw) return;
@@ -489,7 +502,18 @@ void photo_hold(int on);            /* ui/photo.c: the last picture kept on the 
 void photo_play_overlay(void);      /* ui/photo.c: the timeline while playing */
 void ui_pause_again(void);          /* ui/options.c: the pause menu at the next frame */
 
+static int snap_now; /* (killcam_state_replaced) the snapshots taken at this frame's end, whatever the time since the last */
 static int rw_enabled(void) { return vp_on(VP_PHOTO_REWIND) || getenv("TM2PC_REWIND_TEST"); } /* (tests: on) */
+/* (vplus/replay.c) the machine's state replaced at a frame's start (a replay's keyframe, a resync's): the snapshots taken
+ * before it were of the battle as it ran before (the kill cam and photo mode's rewind went back into that); the
+ * present one taken instead */
+void killcam_state_replaced(void)
+{
+    if (state >= 2 || rw) return;
+    for (int i = 0; i < SNAPS; i++) snaps[i].used = 0;
+    for (int i = 0; i < RW_SNAPS; i++) rw_snaps[i].used = 0;
+    snap_now = 1; /* (taken where every snapshot is, this frame's end: its frame number as theirs) */
+}
 int rewind_range(uint64_t *oldest, uint64_t *now, uint64_t *at) /* photo mode: the frames it can show */
 {
     if (!rw_enabled() || !in_battle_now) return 0; /* (after the final kill too: its kill cam ends for it, the user's) */
@@ -612,7 +636,9 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
     killcam_keep_init();
     in_battle_now = battle;
     static int seeded;
+    void replay_battle_frame(uint64_t frame), replay_out_of_battle(void); /* vplus/replay.c */
     if (!battle) {
+        replay_out_of_battle(); /* (before the reset: its last frames still in the ring) */
         if (state || frame_no) reset();
         frame_no = 0;
         /* the port's random numbers start somewhere new for each battle (tests: TM2PC_SEED seeds SDL's) */
@@ -620,6 +646,7 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
         return;
     }
     seeded = 0;
+    if (state != 2 && !rw) replay_battle_frame(frame_no); /* (the kill cam's and rewind's replays are not the match) */
     /* (a battle's first frames' guard: vplus/fixes.c vp_MoveCodes, in every step the game runs, a caught-up one too) */
 
     { /* the battle's first 10 s: player 1's shots, energy attacks and jumps in the log, with the buttons then (the
@@ -744,7 +771,7 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
     }
     frame_no++;
     rw_frame_gv[frame_no % REC] = vp_gv();
-    if (rw_enabled() && state != 2 && (vp_gv() >= rw_last_gv + RW_EVERY || vp_gv() < rw_last_gv)) { /* photo mode rewind's */
+    if (rw_enabled() && state != 2 && (snap_now || vp_gv() >= rw_last_gv + RW_EVERY || vp_gv() < rw_last_gv)) { /* photo mode rewind's */
         int oldest = 0;
         for (int i = 0; i < RW_SNAPS; i++) {
             if (!rw_snaps[i].used) { oldest = i; break; }
@@ -771,7 +798,7 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
             return;
         }
     }
-    if (state <= 1 && frame_no % SNAP_EVERY == 0) {
+    if (state <= 1 && (frame_no % SNAP_EVERY == 0 || snap_now)) {
         int oldest = 0;
         for (int i = 0; i < SNAPS; i++) {
             if (!snaps[i].used) { oldest = i; break; }
@@ -779,6 +806,7 @@ void killcam_frame(int battle) /* each SetFrameStart (hle.c), before the game's 
         }
         save(&snaps[oldest]);
     }
+    snap_now = 0;
     if (state == 1 && frame_no >= kill_frame + 50) { /* a second after it: the replay */
         sounds_stop(); /* (the battle's: kept stopped, as after a pause) */
         save(&now_snap);

@@ -650,6 +650,88 @@ static int cb_serialize(void *ctx, int32_t step, uint8_t *out, int cap)
             (unsigned long long)vp_gv(), (int)rb_now(ses_rollback(ng.ses)));
     return (int)packed;
 }
+/* Replays (vplus/replay.c, docs/REPLAYS.md): the whole machine now, as a joining PC is sent it ('Z': its zero runs packed,
+ * then deflated): *out malloc'd, its length; 0 none. Taken at a frame's start (killcam_frame), as the network's. */
+size_t net_state_whole(uint8_t **out)
+{
+    *out = NULL;
+    size_t cap = killcam_state_size() + devices_size();
+    uint8_t *raw = malloc(cap), *runs = NULL, *z = NULL;
+    size_t n = raw ? killcam_state_save(raw, cap) : 0, r = 0, len = 0;
+    if (n) n += devices_save(raw + n);
+    if (n && (runs = malloc(n + n / 64 + 4096))) r = pack_state(raw, n, runs, n + n / 64 + 4096);
+    mz_ulong zl = r ? mz_compressBound((mz_ulong)r) : 0;
+    if (r && (z = malloc(5 + zl)) && mz_compress2(z + 5, &zl, runs, (mz_ulong)r, 3) == MZ_OK) {
+        z[0] = 'Z';
+        put_u32(z + 1, (uint32_t)r);
+        len = 5 + (size_t)zl;
+        *out = z;
+        z = NULL;
+    }
+    free(raw); free(runs); free(z);
+    return len;
+}
+/* ... in two halves, for a thread (replays: no hitch at a battle's start): the machine copied now (*raw malloc'd, its
+ * length), then packed anywhere (no game state touched: 'Z' as above, *out malloc'd) */
+size_t net_state_raw(uint8_t **raw)
+{
+    size_t cap = killcam_state_size() + devices_size();
+    *raw = malloc(cap);
+    size_t n = *raw ? killcam_state_save(*raw, cap) : 0;
+    if (n) n += devices_save(*raw + n);
+    if (!n) { free(*raw); *raw = NULL; }
+    return n;
+}
+size_t net_state_pack_raw(const uint8_t *raw, size_t n, uint8_t **out)
+{
+    *out = NULL;
+    uint8_t *runs = malloc(n + n / 64 + 4096), *z = NULL;
+    size_t r = runs ? pack_state(raw, n, runs, n + n / 64 + 4096) : 0, len = 0;
+    mz_ulong zl = r ? mz_compressBound((mz_ulong)r) : 0;
+    if (r && (z = malloc(5 + zl)) && mz_compress2(z + 5, &zl, runs, (mz_ulong)r, 3) == MZ_OK) {
+        z[0] = 'Z';
+        put_u32(z + 1, (uint32_t)r);
+        len = 5 + (size_t)zl;
+        *out = z;
+        z = NULL;
+    }
+    free(runs); free(z);
+    return len;
+}
+/* a replay's keyframe: guest RAM bytes at addr as it holds them (its setup before the load: the session's settings); 1 read */
+int net_state_whole_peek(const uint8_t *in, size_t len, uint32_t addr, void *out, size_t n)
+{
+    if (len < 5 || in[0] != 'Z' || addr < 0x80000000u || addr - 0x80000000u + n > GUEST_RAM_BYTES) return 0;
+    size_t cap = killcam_state_size() + devices_size();
+    mz_ulong runs = get_u32(in + 1);
+    uint8_t *w = malloc(runs), *raw = malloc(cap);
+    size_t got = 0;
+    if (w && raw && mz_uncompress(w, &runs, in + 5, (mz_ulong)(len - 5)) == MZ_OK) got = unpack_state(w, runs, raw, cap);
+    int ok = got >= 8 + (addr - 0x80000000u) + n; /* (the state: its magic and version, then the RAM) */
+    if (ok) memcpy(out, raw + 8 + (addr - 0x80000000u), n);
+    free(w); free(raw);
+    return ok;
+}
+/* ... and put back (a replay's keyframe): this machine's drawing records kept, as a joining PC keeps them (state_apply) */
+int net_state_whole_load(const uint8_t *in, size_t len)
+{
+    if (len < 5 || in[0] != 'Z') return 0;
+    size_t cap = killcam_state_size() + devices_size(), ks = killcam_state_size();
+    mz_ulong runs = get_u32(in + 1);
+    uint8_t *w = malloc(runs), *raw = malloc(cap);
+    size_t n = 0;
+    if (w && raw && mz_uncompress(w, &runs, in + 5, (mz_ulong)(len - 5)) == MZ_OK) n = unpack_state(w, runs, raw, cap);
+    static const struct { uint32_t at, n; } draw_keep[] = {{0x8018118Cu, 0x300}, {0x80180EE4u, 12}, {0x80193950u, 256}};
+    static uint8_t draw_mine[0x300 + 12 + 256];
+    for (size_t k = 0, o = 0; k < sizeof draw_keep / sizeof draw_keep[0]; o += draw_keep[k].n, k++)
+        for (uint32_t i = 0; i < draw_keep[k].n; i++) draw_mine[o + i] = mem_r8(&M.cpu, GA(draw_keep[k].at) + i);
+    int ok = n > ks && killcam_state_load(raw, ks) && devices_load(raw + ks, n - ks);
+    if (ok)
+        for (size_t k = 0, o = 0; k < sizeof draw_keep / sizeof draw_keep[0]; o += draw_keep[k].n, k++)
+            for (uint32_t i = 0; i < draw_keep[k].n; i++) mem_w8(&M.cpu, GA(draw_keep[k].at) + i, draw_mine[o + i]);
+    free(w); free(raw);
+    return ok;
+}
 static uint64_t last_state_gv;
 uint64_t net_last_state_gv(void) { return last_state_gv; } /* (the camera's log, vplus/fixes.c) */
 static void state_apply(void) /* the host's state kept: in place now (this machine at its battle's step) */
@@ -709,6 +791,7 @@ static void state_apply(void) /* the host's state kept: in place now (this machi
     if (resync) rbs_diff_begin(at_step);
     ng.loaded = n > ks && killcam_state_load(ng.raw, ks) && devices_load(ng.raw + ks, n - ks);
     if (ng.loaded) { uint64_t vp_gv(void); last_state_gv = vp_gv(); }
+    if (ng.loaded) { void replay_state_loaded(void); replay_state_loaded(); } /* (vplus/replay.c: a keyframe here) */
     if (resync && ng.loaded) rbs_diff_end(at_step);
     void rbs_backup_arm(int on);
     rbs_backup_arm(0);
@@ -726,6 +809,8 @@ static void state_apply(void) /* the host's state kept: in place now (this machi
     if (ng.loaded) humans_tables_again(); /* (the button tables, as every machine has them: the state has the host's) */
     void four_views_again(void); /* vplus/four.c: a split screen's own views (the host's state has the host's) */
     if (ng.loaded && feats_in_battle() && !ng.watch) four_views_again();
+    void four_one_view_again(void); /* vplus/four.c */
+    if (ng.loaded && feats_in_battle() && ng.watch) four_one_view_again();
     void vp_watch_again(void); /* vplus/fixes.c */
     if (ng.loaded && (ng.watch || ng.wait_stage)) vp_watch_again(); /* (watching: its view on the car watched again, the host's view bytes in) */
     if (ng.loaded && ng.rollback) { /* (rollback: the state's step released before the state was put in place (the
@@ -1808,6 +1893,15 @@ void netplay_match_end(void)
     fprintf(stderr, "network: the match is over (%d steps)\n", (int)ng.steps);
 }
 int netplay_in_match(void) { return ng.on && lob != NULL; }
+/* replays (vplus/replay.c): the battle frames run but not final yet (rollback may run them again: their inputs not all
+ * known); 0 offline */
+int netplay_unconfirmed_steps(void)
+{
+    if (!ng.on || !ng.rollback || !ng.ses) return 0;
+    Rollback *rb = ses_rollback(ng.ses);
+    int32_t back = rb_now(rb) - 1 - rb_confirmed(rb);
+    return back < 0 ? 0 : (int)back;
+}
 int netplay_first_local(void) { return ng.on ? ng.first : 0; } /* this machine's first player (the cars' slot), 0 offline */
 int netplay_watching(void) { return ng.on && (ng.watch || ng.wait_stage); } /* this machine watches the match on: no players of its own */
 void netplay_each_battle(int on) { ng.each_battle = on; } /* (ui/options.c: a tournament online, each level from the host's state) */
