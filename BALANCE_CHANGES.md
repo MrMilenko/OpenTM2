@@ -7,9 +7,9 @@ The newest update is at the top.
 
 ---
 
-## v1.1.5 (unreleased)
+## v1.1.4 (December 1, 2026)
 
-### General (V1.1.5)
+### General (V1.1.4)
 
 - **Ricochet bombs:** with 16 cars, up to 64 ricochet bombs can be in the arena at once (was 32). A ricochet bomb fired when that many are already out isn't used up: you keep it. Before, the bomb was lost and nothing fired.
 
