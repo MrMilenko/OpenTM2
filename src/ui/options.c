@@ -19029,6 +19029,12 @@ static int battle_results(int result, int mode)
     void spu_all_keys_off(void); /* runtime/hw.c: and every voice off (loops the stop missed: lava, an engine) */
     spu_all_keys_off();
     int w = 0, h = 0;
+    { /* a server's playlist, a player watching (a spectator, out of lives): the spectating banner (the overlay then) left
+       * out of the frame the scoreboard and the vote's screen are drawn over (the user's 2026-11-30: kept clean) */
+        int watch = vp_spectating();
+        for (int p = 0; p < 4; p++) watch |= vp_watching(p);
+        if (watch && netplay_in_match() && net_pl.on && netplay_lobby()) Psyz_VideoSetOverlay(NULL, 0, 0, NULL, 0);
+    }
     unsigned char *shot = ui_capture_clean(&w, &h);
     image_free(&pause_frame); pause_frame_gen++;
     if (shot) { pause_frame.w = w; pause_frame.h = h; pause_frame.px = shot; pause_frame_gen++; }
