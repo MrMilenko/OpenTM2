@@ -97,7 +97,8 @@ const VpChange vp_changes[VP_COUNT] = {
     [VP_BAL_FREEZE] = { "bal_freeze", "Freeze diminishing returns", VP_CAT_BALANCING,
         "A car frozen again while frozen, or within a second of thawing, is frozen half as long as the last time." },
     [VP_BAL_RICOCHET] = { "bal_ricochet", "Safe ricochet launch", VP_CAT_BALANCING,
-        "A ricochet bomb fired while driving fast no longer hits its own car before it gets clear." },
+        "A ricochet bomb fired while driving fast no longer hits its own car before it gets clear, and one that can't be "
+        "fired (too many in the arena) isn't used up." },
     [VP_BAL_GUNS] = { "bal_guns", "No chance machine guns", VP_CAT_BALANCING,
         "Every machine-gun bullet that connects does damage; the original flipped a coin per bullet. The same damage on average." },
     [VP_BAL_HAMMERHEAD] = { "bal_hammerhead", "Hammerhead balancing", VP_CAT_CHARACTERS,
@@ -326,6 +327,8 @@ unsigned vp_balance_word2(void)
     int vp_game_mode(void); /* vplus/fixes.c: the game's mode (1, 2 its tournament) */
     int mode = vp_game_mode(), tournament = mode == 1 || mode == 2 || ui_custom_tour_on();
     if (!tournament && (vp_online_rules() || vp_on(VP_BAL_AI_LAVA))) w |= 0x10u;
+    /* bit 5 (request 132, BALANCE.md): a ricochet fired with every slot taken is refused at no cost (the bomb kept) */
+    if (vp_online_rules() || vp_on(VP_BAL_RICOCHET)) w |= 0x20u;
     if (getenv("TM2PC_BAL2_OFF")) w &= ~(unsigned)strtoul(getenv("TM2PC_BAL2_OFF"), NULL, 16); /* tests: these bits off (hex) */
     return w;
 }

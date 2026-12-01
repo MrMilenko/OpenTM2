@@ -2840,6 +2840,27 @@ static void test_kills(void) /* tests: TM2PC_TEST_KILL="1@2400,2@3000" destroys 
         if (!p) break;
         p++;
     }
+    static int rico_test = -1; /* tests: TM2PC_TEST_RICO=1, the ricochets in flight (the decomp's pool, request 132) */
+    if (rico_test < 0) rico_test = getenv("TM2PC_TEST_RICO") != NULL;
+    if (rico_test) {
+        static uint32_t pool;
+        static int most, n_slots;
+        if (!pool) pool = GA(0x80184860u), n_slots = 64, /* (the retail pool's address: moved and grown) */
+                   fprintf(stderr, "test: ricochet pool at %08X\n", pool);
+        if (pool) {
+            int humans = (int)mem_r32(&M.cpu, GA(0x80181014u)), ais = (int)mem_r32(&M.cpu, GA(0x8018101Cu));
+            for (int i = 0; i < humans + ais; i++) { /* (every car: 5 ricochets, selected: id 6) */
+                uint32_t w = i < humans ? HUMAN_REC(i) + 0x7C8u : AI_REC(i - humans) + 0x808u;
+                if (i >= humans && i - humans >= cars_ai_max()) break;
+                mem_w16(&M.cpu, w + 0x0E + 12, 5);
+                mem_w16(&M.cpu, w + 0x22, 5);
+                mem_w8(&M.cpu, w + 0x0D, 6);
+            }
+            int live = 0; /* (the table: n slot pointers, then n shots of 48 bytes, life at +4) */
+            for (int k = 0; k < n_slots; k++) live += (int16_t)mem_r16(&M.cpu, pool + 4u * n_slots + 48u * k + 4) > 0;
+            if (live > most) most = live, fprintf(stderr, "test: ricochets in flight: %d (most so far)\n", live);
+        }
+    }
     static const char *list;
     static int read;
     if (!read) read = 1, list = getenv("TM2PC_TEST_KILL");
