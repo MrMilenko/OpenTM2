@@ -5019,11 +5019,12 @@ static void build(PageId page)
             snprintf(rp_desc[i], sizeof rp_desc[i], "%s%s%s, %d battle%s%s%s. %s, version %s%s",
                      ri->type[0] ? ri->type : "A match", ri->online ? " online" : "", "", ri->battles, ri->battles == 1 ? "" : "s",
                      ri->result[0] ? ": " : "", ri->result, ri->date, ri->version,
-                     ri->same_version ? "." : ": watch it with that version (GitHub's releases).");
+                     ri->same_version ? "." : ri->same_layout ? ": this version may play it differently."
+                     : ": watch it with that version (GitHub's releases).");
             add_page(rp_label[i], PAGE_REPLAY, rp_desc[i]);
             rows[row_count - 1].arg = i;
             rows[row_count - 1].text = rp_text[i];
-            if (!ri->same_version) rows[row_count - 1].custom = 1; /* (its name dimmed blue: another version's) */
+            if (!ri->same_layout) rows[row_count - 1].custom = 1; /* (its name dimmed blue: another version's, not playable here) */
         }
         break;
     }
@@ -5035,9 +5036,11 @@ static void build(PageId page)
             snprintf(rp_watch_desc, sizeof rp_watch_desc, "To watch it, add the mod %s to your mods folder (the version it "
                      "was recorded with).", ri->missing);
         else snprintf(rp_watch_desc, sizeof rp_watch_desc, ri->same_version ? "Play it again from its start (beta)."
-                 : "Recorded with %s: a replay plays only with the version that made it. Get %s from GitHub's releases.",
+                 : ri->same_layout ? "Recorded with %s: this version may play it differently from how it went. For the "
+                                     "exact match, get %s from GitHub's releases."
+                 : "Recorded with %s, which this version can't play. Get %s from GitHub's releases to watch it.",
                  ri->version, ri->version);
-        add_page("Watch", ri->same_version && !ri->missing[0] ? PAGE_ACTION : PAGE_NONE, rp_watch_desc);
+        add_page("Watch", ri->same_layout && !ri->missing[0] ? PAGE_ACTION : PAGE_NONE, rp_watch_desc);
         rows[row_count - 1].act = ACT_RP_WATCH;
         if (ri->battles > 1) { /* a tournament, a Survival run or a playlist: watched from a later battle too */
             static char from_text[REPLAY_INFO_BATTLES][48];

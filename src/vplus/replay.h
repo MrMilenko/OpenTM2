@@ -11,7 +11,9 @@ typedef struct {
     int arena;           /* its first battle's arena (the game's level number) */
     char missing[64];    /* a mod it was recorded with that is not here (that version), else empty */
     unsigned char arenas[REPLAY_INFO_BATTLES]; /* each battle's arena (the game's level number), the first ones */
+    char layout[40];     /* the game's memory layout it needs (replay_layout; older files: their version's, if known) */
     int battles, online, named, same_version;
+    int same_layout;     /* this version can play it: the same version, or another at the same layout (may differ) */
     long bytes;
 } ReplayInfo;
 int replays_list(ReplayInfo *out, int max);         /* the files, newest first */

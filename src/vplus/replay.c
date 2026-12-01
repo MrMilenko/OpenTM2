@@ -139,13 +139,40 @@ static void put_frame(uint64_t frame)
     if (++R.blk_frames >= BLOCK) flush_block(); /* (a keyframe still packing: they wait) */
 }
 
+/* The layout a keyframe needs (another version can play a replay only at the same one; the user's 2026-12-01: a newer
+ * version may play it, warned it can differ): where the game's code and data are (rc_layout_id, the recompiler's) and
+ * the shape of the port's own part of the state */
+extern const char rc_layout_id[];
+uint32_t killcam_state_layout(void); /* vplus/killcam.c */
+const char *replay_layout(void)
+{
+    static char s[40];
+    if (!s[0]) {
+        snprintf(s, sizeof s, "%s-%08x", rc_layout_id, killcam_state_layout());
+        fprintf(stderr, "replay: this version's layout %s\n", s);
+    }
+    return s;
+}
+#define REPLAY_LAYOUT_V114 "08bc7063a0bb-8a1f0ac7" /* (the v1.1.4 release's: its build logged it, and its replays play here frame for frame) */
+/* the versions from before the layout was written in a replay (v1.1.4): theirs, as their builds had it */
+static const struct { const char *version, *layout; } known_layouts[] = {
+    {"v1.1.4", REPLAY_LAYOUT_V114},
+};
+static const char *layout_of_version(const char *version)
+{
+    for (size_t i = 0; i < sizeof known_layouts / sizeof known_layouts[0]; i++)
+        if (!strcmp(known_layouts[i].version, version)) return known_layouts[i].layout;
+    return "";
+}
+
 static void header(void)
 {
     char t[8192], *w = t, *end = t + sizeof t;
     time_t now = time(NULL);
     struct tm tm = *localtime(&now);
-    w += snprintf(w, (size_t)(end - w), "format = 1\nversion = %s\ndate = %04d-%02d-%02d %02d:%02d\nonline = %d\n",
-                  update_current(), tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, netplay_in_match());
+    w += snprintf(w, (size_t)(end - w), "format = 1\nversion = %s\nlayout = %s\ndate = %04d-%02d-%02d %02d:%02d\nonline = %d\n",
+                  update_current(), replay_layout(), tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min,
+                  netplay_in_match());
     for (int i = 0; i < VP_COUNT && w < end - 64; i++) w += snprintf(w, (size_t)(end - w), "vp %s = %d\n", vp_changes[i].key, vp_value((VpChangeId)i));
     /* the mods: the mod cars in their table's order (the cars' numbers in the keyframe are 0x20 + their place), then the
      * other mods on (arenas); playback puts this list in force as a server's (mods_online_set) */
@@ -768,6 +795,7 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
                         snprintf(o->missing, sizeof o->missing, "%s", name[0] ? name : uid);
                 }
                 if ((v = strstr(t, "version = "))) sscanf(v + 10, "%15s", o->version);
+                if ((v = strstr(t, "layout = "))) sscanf(v + 9, "%39s", o->layout);
                 if ((v = strstr(t, "date = "))) sscanf(v + 7, "%23[^\n]", o->date);
                 if ((v = strstr(t, "online = "))) o->online = atoi(v + 9);
             } else if (tag == 'B') {
@@ -785,7 +813,12 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
     fseek(f, 0, SEEK_END);
     o->bytes = ftell(f);
     fclose(f);
-    o->same_version = !strcmp(o->version, update_current());
+    static const char *as_version; /* tests: TM2PC_TEST_REPLAY_VERSION=v9.9.9, the page as another version would show it */
+    if (!as_version) as_version = getenv("TM2PC_TEST_REPLAY_VERSION") ? getenv("TM2PC_TEST_REPLAY_VERSION") : update_current();
+    o->same_version = !strcmp(o->version, as_version);
+    if (!o->layout[0]) snprintf(o->layout, sizeof o->layout, "%s", layout_of_version(o->version));
+    int layout_same = o->layout[0] && !strcmp(o->layout, replay_layout());
+    o->same_layout = o->same_version || layout_same;
     return o->battles > 0;
 }
 static int info_newest_first(const void *a, const void *b)

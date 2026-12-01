@@ -274,6 +274,19 @@ static void load(const Snap *s)
 enum { NET_STATE_MAGIC = 0x53324D54u, NET_STATE_VERSION = 1 }; /* "TM2S" */
 #define NET_STATE_FIXED (8 + RAM_SIZE + 1024 + sizeof(CPU) + sizeof(double) + 3 * 8 + 4 * 4 + sizeof(((Snap *)0)->events) + 8 * 3 + 4 * 3)
 size_t killcam_state_size(void) { return NET_STATE_FIXED + keep_bytes; }
+uint32_t killcam_state_layout(void) /* the state's shape (replays: another build's keyframe fits only the same): its
+                                      * fixed part, its format, and each of the port's kept blocks' size, in order */
+{
+    void killcam_keep_init(void);
+    killcam_keep_init(); /* (every block registered first: the menus ask before a battle has) */
+    uint32_t h = 2166136261u;
+    uint32_t parts[3] = {(uint32_t)NET_STATE_FIXED, NET_STATE_VERSION, (uint32_t)keep_n};
+    for (int k = 0; k < 3 + keep_n; k++) {
+        uint32_t x = k < 3 ? parts[k] : (uint32_t)keep[k - 3].n;
+        for (int b = 0; b < 4; b++) h = (h ^ ((x >> (8 * b)) & 0xFF)) * 16777619u;
+    }
+    return h;
+}
 int killcam_state_keep_at(size_t off, size_t *size) /* the kept block at a state offset (-1: none; tests' logs) */
 {
     if (off < NET_STATE_FIXED) return -1;
