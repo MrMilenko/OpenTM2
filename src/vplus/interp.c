@@ -219,11 +219,30 @@ static void capture(Poses *s)
             e->bul[i].prev[k] = (int32_t)mem_r32(&M.cpu, r + 0x0C + 4u * (uint32_t)k);
         }
     }
+    /* the shadows as the step draws them: with the steady shadows (portVisual bit 7, decomp request 92) renderScene poses
+     * each body from its car's record (the step's heading) over the step's pose, so that pose is the one kept here (put
+     * back after: the step's own matrices). Blended from the step's pose instead, then posed again from the newer step in
+     * the redraw, a shadow ran ahead of its car on the frames in between: a car turning on the spot, its shadow swinging
+     * round faster (Darkside's 2026-12-01, 60 FPS) */
+    static uint32_t steady_begin = 1, steady_end;
+    if (steady_begin == 1) steady_begin = port_sym("portVisualSteadyBegin"), steady_end = port_sym("portVisualSteadyEnd");
+    uint32_t gd[32], gc[32];
+    int steady = 0;
+    if (steady_begin && steady_end) {
+        memcpy(gd, M.cpu.gte_data, sizeof gd);
+        memcpy(gc, M.cpu.gte_ctrl, sizeof gc);
+        steady = guest_call(steady_begin, 0, 0, 0, 0) != 0;
+    }
     for (int i = 0; i < car_body_count(); i++) {
         uint32_t n = mem_r32(&M.cpu, CAR_BODIES + 4u * (uint32_t)i);
         e->body[i].node = n;
         for (int k = 0; n && k < 9; k++) e->body[i].m[k] = (int16_t)mem_r16(&M.cpu, n + 4 + 2u * (uint32_t)k);
         for (int k = 0; n && k < 3; k++) e->body[i].t[k] = (int32_t)mem_r32(&M.cpu, n + 24 + 4u * (uint32_t)k);
+    }
+    if (steady) guest_call(steady_end, 0, 0, 0, 0);
+    if (steady_begin && steady_end) {
+        memcpy(M.cpu.gte_data, gd, sizeof gd);
+        memcpy(M.cpu.gte_ctrl, gc, sizeof gc);
     }
     for (int i = 0; i < 4; i++) {
         uint32_t r = FX_BURSTS + 0x228u * (uint32_t)i;
@@ -493,6 +512,23 @@ static void fx_keep(int back)
             else *(uint32_t *)at = mem_r32(&M.cpu, a + i);
     }
 }
+/* the frames in between: the steady shadows (portVisual bit 7) not posed again by renderScene from the cars' records (the
+ * step's): the blended poses (capture: the steady ones) drawn as they are; the word put back after */
+static uint32_t steady_vis = 1, steady_vis_kept;
+static int steady_held;
+static void steady_hold(int on)
+{
+    if (steady_vis == 1) steady_vis = port_sym("portVisual");
+    if (!steady_vis) return;
+    if (on && !steady_held) {
+        steady_vis_kept = mem_r32(&M.cpu, steady_vis);
+        mem_w32(&M.cpu, steady_vis, steady_vis_kept & ~0x80u);
+        steady_held = 1;
+    } else if (!on && steady_held) {
+        mem_w32(&M.cpu, steady_vis, steady_vis_kept);
+        steady_held = 0;
+    }
+}
 static void redraw(const Poses *ea, const Poses *eb, const Poses *la, const Poses *lb, double t)
 {
     CPU *c = &M.cpu;
@@ -520,8 +556,24 @@ static void redraw(const Poses *ea, const Poses *eb, const Poses *la, const Pose
     if (ea && eb && ea->valid && eb->valid) rad_a = ea, rad_b = eb;
     else rad_a = la, rad_b = lb;
     redrawing = 1;
+    steady_hold(1);
     /* view 1 */
     apply(ea, eb, t);
+    static int sh_dbg = -1; /* tests: TM2PC_SHADOW_DEBUG, player 1's car, its shadow and its record's heading (4096 a turn) */
+    if (sh_dbg < 0) sh_dbg = getenv("TM2PC_SHADOW_DEBUG") != NULL;
+    if (sh_dbg) {
+        uint32_t h = HUMAN_REC(0), obj = car_slot_object((int16_t)mem_r16(c, h + 4));
+        int key = -1;
+        for (int i = 0; i < car_body_count() && key < 0; i++) if (eb->fx.body[i].node && mem_r32(c, CAR_BODIES + 4u * (uint32_t)i) == eb->fx.body[i].node) {
+            int32_t d = 0;
+            for (int k = 0; k < 2; k++) d += abs((int32_t)mem_r32(c, eb->fx.body[i].node + 24 + 4u * (uint32_t)k) - (int32_t)mem_r32(c, obj + 0xA8 + 4u * (uint32_t)k));
+            if (d < 64) key = i;
+        }
+        double ya = obj ? atan2((int16_t)mem_r16(c, obj + 0x80 + 6), (int16_t)mem_r16(c, obj + 0x80)) * 2048 / M_PI : 0;
+        double ys = key >= 0 ? atan2((int16_t)mem_r16(c, eb->fx.body[key].node + 4 + 6), (int16_t)mem_r16(c, eb->fx.body[key].node + 4)) * 2048 / M_PI : 0;
+        fprintf(stderr, "shadow debug: t %.2f car %.0f shadow %.0f (body %d) record %d\n", t, ya, ys, key,
+                (int16_t)mem_r16(c, h + 0x6DC + 0x34) & 4095);
+    }
     uint32_t dbg_obj = getenv("TM2PC_INTERP_DEBUG") ? mem_r32(c, GA(0x80188B38u)) : 0; /* tests: computer car 0's object */
     int32_t dbg_before = dbg_obj ? (int32_t)mem_r32(c, dbg_obj + 0xAC) : 0;
     uint32_t r0 = take_rec(slot, other);
@@ -612,6 +664,7 @@ static void redraw(const Poses *ea, const Poses *eb, const Poses *la, const Pose
         guest_call(GA(0x80141A30u), mem_r32(c, rm) + 4095u * 4, 0, 0, 0);
     }
     redrawing = 0;
+    steady_hold(0);
     radar_put_back();
 
     for (int i = rec_n - 1; i >= 0; i--) /* (the slot twice: the first saving holds the game's) */
@@ -644,6 +697,7 @@ static void killcam_present(const Poses *ea, const Poses *eb, double t)
     memcpy(gd, c->gte_data, sizeof gd);
     memcpy(gc, c->gte_ctrl, sizeof gc);
     redrawing = 1;
+    if (ea && eb) steady_hold(1);
     redraw_t = t;
     mem_w32(c, VIEW_SPLIT, 0);
     mem_w32(c, REAR_VIEW, 0);
@@ -657,6 +711,7 @@ static void killcam_present(const Poses *ea, const Poses *eb, double t)
     guest_call(GA(0x80141BA0u), other + 0x6C, 0, 0, 0);         /* PutDispEnv */
     guest_call(GA(0x80141A30u), mem_r32(c, slot) + 4095u * 4, 0, 0, 0); /* DrawOTag */
     redrawing = 0;
+    steady_hold(0);
     void render_budget_carry(int phase); /* vplus/render_stats.c: Farthest's detail budget, by the shot's own frames */
     render_budget_carry(0);
     memcpy(M.ram, machine_ram, GUEST_RAM_BYTES);
