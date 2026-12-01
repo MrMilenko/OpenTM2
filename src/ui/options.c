@@ -686,6 +686,9 @@ static const char *const rp_keep_values[20] = {"10", "20", "30", "40", "50", "60
 static int get_rp_record(int a) { (void)a; return replays_record(); }
 static void set_rp_record(int a, int v) { (void)a; replays_set_record(v); settings_save_section("replays"); }
 static int get_rp_keep(int a) { (void)a; return replays_keep() / 10 - 1; }
+static int rp_from; /* a replay's page: the battle to start from (0 its first) */
+static int get_rp_from(int a) { (void)a; return rp_from; }
+static void set_rp_from(int a, int v) { (void)a; rp_from = v; }
 static void set_rp_keep(int a, int v) { (void)a; replays_set_keep((v + 1) * 10); settings_save_section("replays"); }
 static GameType edit_gt;              /* the game type being edited (saved by its Save) */
 static int edit_index = -1;           /* its place among the profile's, or -1 (new) */
@@ -5036,6 +5039,21 @@ static void build(PageId page)
                  ri->version, ri->version);
         add_page("Watch", ri->same_version && !ri->missing[0] ? PAGE_ACTION : PAGE_NONE, rp_watch_desc);
         rows[row_count - 1].act = ACT_RP_WATCH;
+        if (ri->battles > 1) { /* a tournament, a Survival run or a playlist: watched from a later battle too */
+            static char from_text[REPLAY_INFO_BATTLES][48];
+            static const char *from_values[REPLAY_INFO_BATTLES];
+            int nb = ri->battles < REPLAY_INFO_BATTLES ? ri->battles : REPLAY_INFO_BATTLES;
+            for (int i = 0; i < nb; i++) {
+                int a = ri->arenas[i];
+                snprintf(from_text[i], sizeof from_text[i], "%d OF %d%s%s", i + 1, ri->battles, a >= 1 && a < 13 ? ": " : "",
+                         a >= 1 && a < 13 ? tournament_arenas[a] : "");
+                upper(from_text[i]);
+                from_values[i] = from_text[i];
+            }
+            if (rp_from >= nb) rp_from = 0;
+            add_choice("Start from", "Which battle Watch starts from. RESTART on the results starts from here again.",
+                       get_rp_from, set_rp_from, 0, from_values, nb);
+        }
         add_page("Rename", PAGE_ACTION, "Give it a name. A renamed replay is kept: it is never overwritten.");
         rows[row_count - 1].act = ACT_RP_RENAME;
         add_page("Delete", PAGE_ACTION, "Delete this replay (hold X).");
@@ -10102,7 +10120,7 @@ static int run(PageId start)
                     if (!script) input_new_key();
                     naming.prev = script ? b : input_pad_buttons();
                 } else if (r->act == ACT_RP_WATCH && rp_sel >= 0 && rp_sel < rp_n) { /* the title starts it (replay_launch) */
-                    replay_select(rp_list[rp_sel].file);
+                    replay_select_at(rp_list[rp_sel].file, rp_from);
                     fprintf(stderr, "replays: watching %s\n", rp_list[rp_sel].file);
                     closing_sound();
                     open = 0;
@@ -10237,7 +10255,7 @@ static int run(PageId start)
                 opened_from[r->page] = sel;
                 came_from[r->page] = (int)page;
                 if (r->page == PAGE_MOD_LIST) mod_list_kind = r->arg; /* (Options > Mods: the kind chosen) */
-                if (r->page == PAGE_REPLAY) rp_sel = r->arg; /* (Options > Replays: the one chosen) */
+                if (r->page == PAGE_REPLAY) rp_sel = r->arg, rp_from = 0; /* (Options > Replays: the one chosen, from its start) */
                 if (r->page == PAGE_CONTROLS && (page == PAGE_LOBBY_PLAYER || page == PAGE_NET_PLAYER)) { /* a lobby's: that
                                                                      * player's controls; Back to their page, then the lobby */
                     lobby_controls = 1;

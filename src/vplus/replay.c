@@ -398,6 +398,7 @@ static struct {
     int vp[VP_COUNT], vp_had[VP_COUNT], vp_saved[VP_COUNT], vp_on_now; /* the Vanilla Plus values it ran with (had: in the file) */
 } P;
 static int launch_at; /* the battle replay_launch sets up (0, or the next after a Challenge Match's results) */
+static int start_at;  /* the battle the viewer chose to start from (Options > Replays' Start from): RESTART's */
 #define CB (&P.b[P.cur < 0 ? 0 : P.cur])
 int replay_online(void) { return P.on && P.online; }
 static void play_header(const char *t, size_t n)
@@ -665,7 +666,8 @@ int replay_more_battles(void) { return P.on && P.cur >= 0 && P.cur + 1 < P.nb; }
 uint32_t replay_launch(int *players)
 {
     play_check();
-    if (!P.on || launch_at >= P.nb) return 0;
+    if (!P.on) return 0;
+    if (launch_at >= P.nb) launch_at = 0; /* (a battle past its end: its first) */
     PBattle *bt = &P.b[launch_at];
     if (!bt->have_match || !bt->have_type) { P.on = 0; return 0; }
     for (int i = 0; i < P.mods; i++)
@@ -770,6 +772,7 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
                 if ((v = strstr(t, "online = "))) o->online = atoi(v + 9);
             } else if (tag == 'B') {
                 if (!o->battles && (v = strstr(t, "arena = "))) o->arena = atoi(v + 8);
+                if (o->battles < REPLAY_INFO_BATTLES && (v = strstr(t, "arena = "))) o->arenas[o->battles] = (unsigned char)atoi(v + 8);
                 o->battles++;
             } else if (tag == 'T' && n == sizeof(GameType) && !o->type[0]) {
                 snprintf(o->type, sizeof o->type, "%s", ((const GameType *)b)->name);
@@ -803,11 +806,22 @@ int replays_list(ReplayInfo *out, int max)
 }
 static char pending_play[900];
 static int env_used; /* (tests: TM2PC_REPLAY_PLAY started once) */
-int replay_pending(void) { return pending_play[0] != 0 || (getenv("TM2PC_REPLAY_PLAY") && !env_used); }
-void replay_select(const char *file)
+int replay_pending(void)
+{
+    static int env_from; /* tests: TM2PC_REPLAY_PLAY from battle TM2PC_REPLAY_FROM (1 its first), once */
+    if (!env_from && !pending_play[0] && getenv("TM2PC_REPLAY_PLAY") && !env_used && getenv("TM2PC_REPLAY_FROM")) {
+        env_from = 1;
+        int n = atoi(getenv("TM2PC_REPLAY_FROM")) - 1;
+        launch_at = start_at = n > 0 ? n : 0;
+    }
+    return pending_play[0] != 0 || (getenv("TM2PC_REPLAY_PLAY") && !env_used);
+}
+void replay_select(const char *file) { replay_select_at(file, 0); }
+void replay_select_at(const char *file, int battle)
 {
     snprintf(pending_play, sizeof pending_play, "%sreplays/%s", ui_folder(), file);
     memset(&P, 0, sizeof P); /* (a new one: tried again) */
+    launch_at = start_at = battle > 0 ? battle : 0;
 }
 const char *replay_pending_path(void) { return pending_play[0] ? pending_play : env_used ? NULL : getenv("TM2PC_REPLAY_PLAY"); }
 void replay_pending_clear(void) { if (!pending_play[0]) env_used = 1; pending_play[0] = 0; }
@@ -845,6 +859,7 @@ void replay_restart_request(void)
     snprintf(again, sizeof again, "%s", P.path);
     if (!again[0] && p) snprintf(again, sizeof again, "%s", p);
     snprintf(pending_play, sizeof pending_play, "%s", again);
+    launch_at = start_at; /* (from where the viewer started it) */
 }
 int replay_battle_live(void) { return P.b[P.first_battle].live; } /* (ui/options.c: the launch's battle_live) */
 int replay_pause_take(void) { int r = P.on && P.pause_req; P.pause_req = 0; return r; } /* (ui/options.c: the viewer's pause) */
