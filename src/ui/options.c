@@ -3047,6 +3047,8 @@ static int vote_enc(int vote, int locked) { return locked ? 0x40 | (vote < 0 ? 0
 static int vote_card(int v) { return v >= 0 && (v & 0x40) ? ((v & 0x3F) == 0x3F ? -1 : v & 0x3F) : v; }
 static int vote_locked(int v) { return v >= 0 && (v & 0x40); }
 int mod_next_look(int number); const char *mod_car_name(int number); /* vplus/mod_cars.c */
+enum { VOTE_SPECTATE = -2 }; /* the vote's car pick: Spectate (after Random) */
+static int get_net_spectate(int a); static void set_net_spectate(int a, int v); /* (below) */
 /* the vote's car pick: player p's look (a skin of their car, else the car) */
 static int vote_look(int p)
 {
@@ -3177,7 +3179,7 @@ static int net_ranked_rules(RankedRules *r)
     r->teams = (uint8_t)(ns->teams >= 2);
     return 1;
 }
-static void net_scramble_teams(Lobby *l); /* (below) */
+static void net_scramble_teams(Lobby *l, int quiet); /* (below) */
 /* the lobby's line: RANKED (Co-op and Survival: their records, the host's Ranked on), RANKED: <ITS TABLE>, UNRANKED:
  * <WHY>, or nothing (Co-op or Survival with Ranked off) */
 static void net_ranked_line(char *out, size_t n)
@@ -3188,7 +3190,7 @@ static void net_ranked_line(char *out, size_t n)
     { /* tests: TM2PC_TEST_SCRAMBLE=N, the host presses Scramble teams once N machines are in */
         static int done;
         const char *e = getenv("TM2PC_TEST_SCRAMBLE");
-        if (e && !done && lobby_is_host(netplay_lobby()) && r.machines >= atoi(e)) { done = 1; net_scramble_teams(netplay_lobby()); }
+        if (e && !done && lobby_is_host(netplay_lobby()) && r.machines >= atoi(e)) { done = 1; net_scramble_teams(netplay_lobby(), 0); }
     }
     static const char *const tables[] = {"", "RANKED", "RANKED: JUGGERNAUT", "RANKED: HUNTED", "RANKED: KING OF THE HILL",
                                          "RANKED"};
@@ -3981,7 +3983,7 @@ static void net_balance_teams(Lobby *l)
 }
 /* (host) Scramble teams (the user's 2026-11-29): the same number of teams, the players (not a split screen's spectators)
  * dealt out at random as evenly as they go; a deal like the one before is dealt again (a few times), so the teams change */
-static void net_scramble_teams(Lobby *l)
+static void net_scramble_teams(Lobby *l, int quiet)
 {
     int teams = net_teams();
     if (teams < 2) return;
@@ -4007,7 +4009,7 @@ static void net_scramble_teams(Lobby *l)
         lobby_set_team(l, node[k], idx[k], team[k]);
         fprintf(stderr, "network: %s on team %d (scrambled)\n", v->m[node[k]].p[idx[k]].name, team[k] + 1);
     }
-    net_chat_add("SERVER", "Teams scrambled.");
+    if (!quiet) net_chat_add("SERVER", "Teams scrambled."); /* (the lobby's Scramble: told) */
 }
 static int net_room(void) /* the players' room: the co-op games 4; else the most players, less the fixed computer cars */
 {
@@ -4648,6 +4650,12 @@ static int net_action(int act, int arg)
                         net_pl.e[i].match.arena = 1 + i % BATTLE_ARENAS;
                         net_pl.e[i].type = *battle_match_type();
                     }
+                    const char *tt = getenv("TM2PC_NET_PLAYLIST_TEAMS"); /* tests: each match's teams ("0,2,3,4") */
+                    for (int i = 0; tt && *tt && i < net_pl.n; i++) {
+                        net_pl.e[i].match.teams = atoi(tt);
+                        tt = strchr(tt, ',');
+                        if (tt) tt++;
+                    }
                     net_pl.on = net_pl.vote = 1;
                     net_pl.first = 0;
                 }
@@ -4692,7 +4700,7 @@ static int net_action(int act, int arg)
         fprintf(stderr, "lobby: player %d's car random\n", arg + 1);
         return NET_BACK;
     case ACT_NET_SCRAMBLE: /* (host) the players shuffled across the teams (net_scramble_teams) */
-        if (netplay_lobby() && !netplay_in_match()) net_scramble_teams(netplay_lobby());
+        if (netplay_lobby() && !netplay_in_match()) net_scramble_teams(netplay_lobby(), 0);
         return NET_BACK;
     case ACT_NET_MAKE_HOST: { /* the server to that machine: every machine told, then this one leaves and joins it again
                                * (net_sync, lobby_handover_ready); the others carry on as after a host leaving */
@@ -8147,7 +8155,8 @@ static void draw_vote_cards(const View *v, int top, int counts[3], int voted, in
         int sy = LB_BOTTOM - strip + 8, sh = strip - 8, k = net_vote_local < 1 ? 1 : net_vote_local > 4 ? 4 : net_vote_local;
         int sw = (w_all - gap * (k - 1)) / k, t = S(v, 2) > 1 ? S(v, 2) : 1;
         for (int p = 0; p < k; p++) {
-            int x = x0 + p * (sw + gap), car = net_car[p], look = vote_look(p);
+            int spec = get_net_spectate(p);
+            int x = x0 + p * (sw + gap), car = spec ? VOTE_SPECTATE : net_car[p], look = spec ? VOTE_SPECTATE : vote_look(p);
             char title[24], name[48], fit[64];
             snprintf(title, sizeof title, k > 1 ? "P%d CAR" : "YOUR CAR", p + 1);
             lobby_panel(v, x, sy, sw, sh, title, net_vote_lock[p] ? "SELECTED" : NULL);
@@ -8160,7 +8169,13 @@ static void draw_vote_cards(const View *v, int top, int counts[3], int voted, in
             draw_fill(v->c, X(v, px) - t / 2, Y(v, py) - t / 2, S(v, pw) + t, S(v, ph) + t, frame, 255);
             const Image *own = look >= 0x20 ? skin_pic(look, 3) : NULL;
             int plate = look >= 0x20 ? mod_car_base(look) : car;
-            if (own) draw_image(v->c, own, 0, 0, (float)own->w, (float)own->h, X(v, px), Y(v, py), S(v, pw), S(v, ph), 0);
+            if (spec) { /* (the lobby's spectator plate: black, SPECTATOR across it) */
+                draw_fill(v->c, X(v, px), Y(v, py), S(v, pw), S(v, ph), black, 255);
+                int ss = S(v, ph / 5);
+                while (ss > S(v, 4) && text_width("SPECTATOR", ss) > S(v, pw - 4)) ss--;
+                text_draw(v->c, "SPECTATOR", X(v, px + pw / 2) - text_width("SPECTATOR", ss) / 2,
+                          text_top_for_center(Y(v, py + ph / 2), ss), ss, WHITE);
+            } else if (own) draw_image(v->c, own, 0, 0, (float)own->w, (float)own->h, X(v, px), Y(v, py), S(v, pw), S(v, ph), 0);
             else if (plate >= 0 && plate < PROFILE_CHARACTERS && plates.px)
                 draw_image(v->c, &plates, plate * 128.0f, 0, 128, 64, X(v, px), Y(v, py), S(v, pw), S(v, ph), 0);
             else {
@@ -8169,7 +8184,7 @@ static void draw_vote_cards(const View *v, int top, int counts[3], int voted, in
                 text_draw(v->c, "?", X(v, px + pw / 2) - text_width("?", qs) / 2, text_top_for_center(Y(v, py + ph / 2), qs), qs, GRAY);
             }
             int tx = stack ? x + 8 : px + pw + 14, tw = stack ? sw - 16 : x + sw - 12 - tx, ns = stack ? 14 : 18;
-            snprintf(name, sizeof name, "%s", car >= 0 ? profile_character_name(car) : "Random");
+            snprintf(name, sizeof name, "%s", car >= 0 ? profile_character_name(car) : spec ? "Spectate" : "Random");
             upper(name);
             char line[64];
             snprintf(line, sizeof line, net_vote_lock[p] || net_vote_go ? "%s" : "< %s >", name);
@@ -12787,7 +12802,14 @@ static int net_next_match(void)
     if (lobby_is_host(l)) {
         int i = net_next_entry;
         net_next_entry = -1;
-        if (i < 0) return -1;
+        if (i < 0 || i >= net_pl.n) return -1;
+        /* a team match next: the teams scrambled (the user's 2026-11-30): the players dealt out at random, at most one apart,
+         * before every playlist match after the first (the first: the lobby's teams) */
+        battle_match_override(&net_pl.e[i].match);
+        battle_type_override(&net_pl.e[i].type);
+        net_scramble_teams(l, 1); /* (no chat line: a playlist sets each match anew) */
+        battle_match_override(NULL);
+        battle_type_override(NULL);
         return net_play_entry(i) == NET_LAUNCH ? LOCAL_BATTLE : -1;
     }
     if (net_vote_winner < 0) return -1;
@@ -18367,6 +18389,7 @@ static void net_vote_overlay(void)
     else net_vote_read();
     uint64_t started = SDL_GetTicks(), decided = 0;
     int auto_car = getenv("TM2PC_NET_AUTOCAR") ? atoi(getenv("TM2PC_NET_AUTOCAR")) : -2; /* tests: each player's car, locked */
+    int auto_spec = getenv("TM2PC_NET_VOTE_SPECTATE") != NULL;
     uint32_t starts = lobby_view(l)->starts;
     uint16_t prev[4] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
     Image canvas = {0, 0, NULL};
@@ -18388,11 +18411,12 @@ static void net_vote_overlay(void)
             if (net_vote_winner >= 0 || net_vote_mine[p] >= 0) net_vote_row[p] = 1; /* (voted: their car next) */
             if (net_vote_row[p] == 0 && net_vote_winner < 0) continue; /* (on the cards: the vote's own, below) */
             prev[p] = b;
-            int car = net_car[p], was = net_vote_lock[p];
+            int car = get_net_spectate(p) ? VOTE_SPECTATE : net_car[p], was = net_vote_lock[p];
             if (auto_car >= -1) pressed &= (uint16_t)~(B_CROSS | B_START); /* (tests: the script's presses not the lock) */
             if (auto_car >= -1 && !net_vote_lock[p] && SDL_GetTicks() - started > 3000) { /* (tests: the car, its first skin
                                                                                        * with TM2PC_NET_AUTOSKIN, selected) */
-                if (car != auto_car) car = auto_car;
+                int want = auto_spec ? VOTE_SPECTATE : auto_car; /* (tests: TM2PC_NET_VOTE_SPECTATE, Spectate picked) */
+                if (car != want) car = want;
                 else if (getenv("TM2PC_NET_AUTOSKIN") && !mod_is_look(vote_look(p)) && vote_has_looks(car)) pressed = B_DOWN;
                 else pressed = B_CROSS;
             }
@@ -18409,19 +18433,21 @@ static void net_vote_overlay(void)
                     menu_sound(0);
                 }
             }
-            if (pressed & (B_LEFT | B_RIGHT)) { /* the next car this profile has (-1: random) */
+            if (pressed & (B_LEFT | B_RIGHT)) { /* the next car this profile has (-1: random; then Spectate) */
                 int dir = pressed & B_LEFT ? -1 : 1;
                 for (int k = 0; k < 64; k++) {
                     car += dir;
-                    if (car < -1) car = PROFILE_CHARACTERS - 1;
-                    if (car >= PROFILE_CHARACTERS) car = -1;
-                    if (car == -1 || (cs_available(car) && net_driver_ok(car))) break;
+                    if (car < VOTE_SPECTATE) car = PROFILE_CHARACTERS - 1;
+                    if (car >= PROFILE_CHARACTERS) car = VOTE_SPECTATE;
+                    if (car < 0 || (cs_available(car) && net_driver_ok(car))) break;
                 }
                 net_vote_lock[p] = 0;
                 menu_sound(0);
             }
             if (pressed & (B_CROSS | B_START)) { net_vote_lock[p] = !net_vote_lock[p]; menu_sound(1); }
-            if (car != net_car[p]) { /* (the lobby has it: the host's next start takes it; its own look) */
+            /* Spectate (the user's 2026-11-30): the lobby's, on from the next match until a car is picked on a later vote */
+            if ((car == VOTE_SPECTATE) != get_net_spectate(p)) set_net_spectate(p, car == VOTE_SPECTATE);
+            if (car != VOTE_SPECTATE && car != net_car[p]) { /* (the lobby has it: the host's next start takes it; its own look) */
                 net_car[p] = car;
                 if (net_skin[p] >= 0) { net_skin[p] = -1; lobby_set_skin(l, p, -1); net_skin_sent[p] = -1; }
                 int team = net_teams() ? get_net_team(p) : -1;
@@ -18431,7 +18457,7 @@ static void net_vote_overlay(void)
             if (net_vote_lock[p] != was) {
                 lobby_set_vote(l, p, net_vote_round & 0xFF, vote_enc(net_vote_mine[p], net_vote_lock[p]));
                 fprintf(stderr, "network: player %d's car %s: %s%s%s\n", p + 1, net_vote_lock[p] ? "selected" : "open",
-                        car >= 0 ? profile_character_name(car) : "random", vote_look(p) >= 0x20 ? ", skin " : "",
+                        car >= 0 ? profile_character_name(car) : car == VOTE_SPECTATE ? "spectate" : "random", vote_look(p) >= 0x20 ? ", skin " : "",
                         vote_look(p) >= 0x20 && mod_car_name(vote_look(p)) ? mod_car_name(vote_look(p)) : "");
             }
         }
