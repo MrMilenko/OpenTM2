@@ -45,6 +45,7 @@ static struct {
     int battles;
     int online;           /* recorded online */
     int key_due;          /* a battle begun: its keyframe at frame 1 */
+    int f_written;        /* this battle: frame chunks written */
     uint64_t next;        /* the next frame to write */
     int have_key;         /* this battle has a keyframe */
     uint8_t *blk;         /* the frames waiting (raw) */
@@ -114,6 +115,7 @@ static void flush_block(void)
         uint32_t first = (uint32_t)R.blk_first, count = (uint32_t)R.blk_frames, raw = (uint32_t)R.blk_n;
         memcpy(out, &first, 4); memcpy(out + 4, &count, 4); memcpy(out + 8, &raw, 4);
         chunk('F', out, 12 + z);
+        R.f_written++;
     }
     free(out);
     R.blk_n = 0;
@@ -277,7 +279,7 @@ void replay_battle_frame(uint64_t frame)
     /* a battle's start (frame 0): its chunk; its keyframe a frame later, at frame 1's start, once the port's battle-start
      * work has run (where the cars start, its own blocks set: some of it reads the port's state outside the keyframe; a
      * tournament's replay parted at frame 1) */
-    if (frame == 0 || (frame == 1 && R.key_due) || !R.have_key) {
+    if (frame == 0 || (frame >= 1 && R.key_due) || !R.have_key) {
         if (!R.f) open_file();
         if (!R.f) return;
         if (frame == 0) { /* a battle's start */
@@ -295,6 +297,7 @@ void replay_battle_frame(uint64_t frame)
             R.battles++;
             R.key_due = 1;
             R.have_key = 0;
+            R.f_written = 0;
             return;
         }
         R.key_due = 0;
@@ -308,10 +311,13 @@ void replay_battle_frame(uint64_t frame)
 /* net/game_tm2.c: the host's state just put in place (a joining PC's battle start, a resync) */
 void replay_state_loaded(void)
 {
-    int killcam_battle_frame(void);
     if (!R.f) return;
-    flush_block();
-    keyframe((uint64_t)killcam_battle_frame());
+    /* (its keyframe at the next frame's start, as every keyframe: taken here, in the middle of the frame's work, a replay
+     * loading it at a frame's start ran a frame unlike the battle's; the frames before it are not written) */
+    if (!R.f_written) R.blk_n = R.blk_frames = 0; /* (the battle's first frames, before the host's state: its start is this) */
+    else flush_block();                          /* (a resync in the battle: its frames so far kept, a keyframe here) */
+    R.key_due = 1;
+    R.have_key = 0;
 }
 /* the battle over (its results: ui/options.c; else killcam_frame out of battle): its last frames, its result */
 static void play_report(void);
@@ -358,6 +364,8 @@ typedef struct {
     GameType type;
     int have_match, have_type, players, survival; /* players: on the recording PC; survival: a Survival run's flags */
     int live;             /* the port's Challenge Match rules on (a tournament's level: off) */
+    struct { uint8_t *key; size_t n; uint64_t frame; } rk[16]; /* later keyframes (resyncs): each put in place at its frame */
+    int nrk, rk_next;
 } PBattle;
 enum { PB_MAX = 96 };
 static struct {
@@ -415,7 +423,11 @@ static void play_rules(int on) /* the file's Vanilla Plus values in place while 
 }
 static void play_free(void)
 {
-    for (int i = 0; i < P.nb; i++) { free(P.b[i].key); free(P.b[i].fr); }
+    for (int i = 0; i < P.nb; i++) {
+        free(P.b[i].key);
+        free(P.b[i].fr);
+        for (int k = 0; k < P.b[i].nrk; k++) free(P.b[i].rk[k].key);
+    }
     memset(&P, 0, sizeof P);
 }
 int netplay_in_match(void);
@@ -457,6 +469,17 @@ static int play_load(const char *path)
         if (!bt) continue;
         if (tag == 'M' && n == sizeof(MatchSetup)) { memcpy(&bt->match, b, n); bt->have_match = 1; continue; }
         if (tag == 'T' && n == sizeof(GameType)) { memcpy(&bt->type, b, n); bt->have_type = 1; continue; }
+        if (tag == 'K' && frames_seen && n > 4 && bt->nrk < 16) { /* (a resync's: its state at its frame) */
+            uint32_t fr;
+            memcpy(&fr, b, 4);
+            bt->rk[bt->nrk].key = malloc(n - 4);
+            if (bt->rk[bt->nrk].key) {
+                memcpy(bt->rk[bt->nrk].key, b + 4, n - 4);
+                bt->rk[bt->nrk].n = n - 4;
+                bt->rk[bt->nrk++].frame = fr;
+            }
+            continue;
+        }
         if (tag == 'K' && !frames_seen && n > 4) { /* (the battle's start: the last keyframe before its frames) */
             free(bt->key);
             bt->key = malloc(n - 4);
@@ -521,11 +544,18 @@ static void play_frame(uint64_t frame)
         P.parted = P.checked = 0;
         P.quit = 0;
         P.key_in = 0;
+        CB->rk_next = 0;
         if (CB->have_match) battle_match_override(&CB->match);
         if (CB->have_type) battle_type_override(&CB->type);
         play_rules(1);
     }
     if (!P.started) return;
+    if (P.key_in && CB->rk_next < CB->nrk && frame == CB->rk[CB->rk_next].frame) { /* a resync's state, as the battle had it */
+        int k = CB->rk_next++;
+        if (net_state_whole_load(CB->rk[k].key, CB->rk[k].n))
+            fprintf(stderr, "replay: battle %d's resync at frame %llu in place\n", P.cur + 1, (unsigned long long)CB->rk[k].frame);
+        return;
+    }
     if (!P.key_in) { /* the battle's keyframe at its frame (1: the battle's start; online, the host's state's) */
         if (frame < CB->key_frame) return;
         P.key_in = 1;
