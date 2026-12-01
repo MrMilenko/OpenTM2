@@ -5029,8 +5029,8 @@ static void build(PageId page)
         const ReplayInfo *ri = rp_sel >= 0 && rp_sel < rp_n ? &rp_list[rp_sel] : NULL;
         if (!ri) break;
         if (ri->missing[0])
-            snprintf(rp_watch_desc, sizeof rp_watch_desc, "It needs the mod %s (the version it was recorded with): add it to "
-                     "your mods folder to watch it.", ri->missing);
+            snprintf(rp_watch_desc, sizeof rp_watch_desc, "To watch it, add the mod %s to your mods folder (the version it "
+                     "was recorded with).", ri->missing);
         else snprintf(rp_watch_desc, sizeof rp_watch_desc, ri->same_version ? "Play it again from its start (beta)."
                  : "Recorded with %s: a replay plays only with the version that made it. Get %s from GitHub's releases.",
                  ri->version, ri->version);

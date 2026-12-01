@@ -23,6 +23,7 @@
 #include "runtime/runtime.h"
 #include "runtime/update.h"
 #include "mods/mods.h"
+#include "mods/mod_arena.h"
 #include "vplus.h"
 #include "miniz.h"
 #include "profile/battle.h"
@@ -36,7 +37,7 @@ extern int rbs_resimulating;
 enum { BLOCK = 150, IDLE_CLOSE = 120 * 60 }; /* (frames: about 5 s a block; 2 minutes out of battle) */
 int netplay_unconfirmed_steps(void); /* net/game_tm2.c: online, the frames run but not final yet */
 static uint64_t final_to; /* the battle's frames before this one are final (online: their inputs all known) */
-static int rec_on = 0, keep_n = 20; /* (off until Options > Replays ships: v1.1.5; tests turn it on in [replays]) */
+static int rec_on = 1, keep_n = 20; /* (on from v1.1.5: every match recorded, the 20 newest kept) */
 /* Replays kept: 10 to 200, in tens (the user's 2026-11-30); 20 by default */
 void replays_set_keep(int n) { n = (n + 5) / 10 * 10; keep_n = n < 10 ? 10 : n > 200 ? 200 : n; }
 static struct {
@@ -288,13 +289,16 @@ void replay_battle_frame(uint64_t frame)
         if (!R.f) return;
         if (frame == 0) { /* a battle's start */
             flush_block();
-            char b[256];
+            char b[320];
             int ui_play_players(void);
             int ui_replay_survival(void); /* ui/options.c */
             int ui_battle_live(void);
             /* (live: the port's Challenge Match rules ran (a Challenge Match, Survival); a tournament's level without them) */
             snprintf(b, sizeof b, "battle = %d\narena = %d\nplayers here = %d\nsurvival = %d\nlive = %d\n", R.battles,
                      mem_r8(&M.cpu, GA(0x8016475Cu) + 24), ui_play_players(), ui_replay_survival(), ui_battle_live());
+            int music_mod_level(void); /* music/music.c */
+            if (mod_arena_on()) /* (a mod arena: which one, the level number the same for all of them; its music) */
+                snprintf(b + strlen(b), sizeof b - strlen(b), "mod arena = %s\nmod music = %d\n", mod_arena_uid(), music_mod_level());
             chunk_text('B', b);
             chunk('M', battle_match(), sizeof(MatchSetup)); /* (the match's rules and game type, as the port ran it: online, the host's) */
             chunk('T', battle_match_type(), sizeof(GameType));
@@ -368,6 +372,8 @@ typedef struct {
     GameType type;
     int have_match, have_type, players, survival; /* players: on the recording PC; survival: a Survival run's flags */
     int live;             /* the port's Challenge Match rules on (a tournament's level: off) */
+    char arena_uid[40];   /* a mod arena's mod, "" none */
+    int arena_music;      /* its music (another arena's track, 1..8; 0 its own or at random) */
     struct { uint8_t *key; size_t n; uint64_t frame; } rk[16]; /* later keyframes (resyncs): each put in place at its frame */
     int nrk, rk_next;
 } PBattle;
@@ -470,6 +476,10 @@ static int play_load(const char *path)
             bt->live = lv ? atoi(lv + 7) : 1;
             bt->players = ph ? atoi(ph + 15) : 1;
             bt->survival = sv ? atoi(sv + 11) : 0;
+            const char *ma = strstr(t, "mod arena = ");
+            if (ma) sscanf(ma + 12, "%39s", bt->arena_uid);
+            const char *mm = strstr(t, "mod music = ");
+            bt->arena_music = mm ? atoi(mm + 12) : 0;
             continue;
         }
         if (!bt) continue;
@@ -665,6 +675,13 @@ uint32_t replay_launch(int *players)
             return 0;
         }
     mods_online_set((const char (*)[40])P.mod_uid, P.mod_fp, P.mods); /* (exactly its mods, in its order) */
+    if (bt->arena_uid[0] && !mod_arena_choose(bt->arena_uid)) { /* (a mod arena: the one it was) */
+        mods_online_set(NULL, NULL, 0);
+        P.on = 0;
+        return 0;
+    }
+    void music_mod_level_next(int level); /* music/music.c */
+    if (bt->arena_uid[0]) music_mod_level_next(bt->arena_music);
     int net_state_whole_peek(const uint8_t *in, size_t len, uint32_t addr, void *out, size_t n); /* net/game_tm2.c */
     uint8_t buf[96];
     struct { const char *sym; uint32_t addr, n; } part[] = {
