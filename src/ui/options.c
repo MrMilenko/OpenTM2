@@ -990,7 +990,7 @@ static void set_analog_steer(int p, int v) { bind_set_analog_steer(p, v); change
 static int get_analog_throttle(int p) { return bind_analog_throttle(p); }
 static void set_analog_throttle(int p, int v) { bind_set_analog_throttle(p, v); changed |= SAVE_CONTROLS; }
 static void set_jump_combo(int p, int v) { bind_set_jump_combo(p, v); changed |= SAVE_CONTROLS; rebuild_page = 1; } /* (its safety row) */
-static const char *const jump_safety_values[] = {"OFF", "50 MS", "100 MS", "150 MS"};
+static const char *const jump_safety_values[] = {"OFF", "50 MS", "100 MS", "150 MS", "200 MS", "250 MS"};
 static int get_jump_safety(int p) { return bind_jump_safety(p); }
 static void set_jump_safety(int p, int v) { bind_set_jump_safety(p, v); changed |= SAVE_CONTROLS; }
 static int get_easy_energy(int p) { return bind_easy_energy(p); }
@@ -5783,7 +5783,7 @@ static void build(PageId page)
         { /* (right under the jump, grayed while it is off: it is its safety) */
             Row *js = add_choice("Jump-Weapon Switch Safety", "Holding or pressing L1 or R1 alone waits this long before switching weapons. "
                                  "If the other is pressed in time, you jump instead.", get_jump_safety,
-                                 set_jump_safety, p, jump_safety_values, 4);
+                                 set_jump_safety, p, jump_safety_values, 6);
             js->small = 1;
             js->locked = !bind_jump_combo(p);
         }

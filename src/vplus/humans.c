@@ -38,6 +38,7 @@ static int8_t table_given[HUMANS_MAX];  /* (another machine's, sent) */
 static int tables_n;                   /* (this battle's humans whose tables are written: a player dropping in, theirs then) */
 static uint16_t easy[HUMANS_MAX];       /* each human's easy energy buttons this step (vp_MoveCodes) */
 static uint8_t trade[HUMANS_MAX];       /* each human's weapons-for-health button this step (vp_MoveCodes) */
+static uint8_t safety_hi[HUMANS_MAX];   /* each human's jump safety's 4 (200 and 250 ms: in the throttle word, 0x4000) */
 
 static int syms(void)
 {
@@ -331,10 +332,13 @@ void humans_frame(void) /* each step (hle_SetFrameStart, after the kill cam's fr
         /* (bit 15: the weapons-for-health button, Easy Energy Attacks: the easy word has no bit left; the throttle is
          * 0..4096) */
         int input_easy_trade(int p); /* runtime/input.c */
-        uint32_t thr = killcam_input(3, h, L >= 0 ? throttle_of(L, mine_all) | (input_easy_trade(L) ? 0x8000u : 0) : 4096u); /* (0
+        int bind_jump_safety(int player); /* (its 200 and 250 ms: bit 0x4000 here, the easy word's bits all used) */
+        uint32_t thr = killcam_input(3, h, L >= 0 ? throttle_of(L, mine_all) | (input_easy_trade(L) ? 0x8000u : 0) |
+                                                    (bind_jump_safety(L) & 4 ? 0x4000u : 0) : 4096u); /* (0
                                                        * from a machine without it: the game's) */
         trade[h] = (thr & 0x8000u) != 0;
-        thr &= 0x7FFFu;
+        safety_hi[h] = (thr & 0x4000u) != 0;
+        thr &= 0x3FFFu;
         if (a_throttle) mem_w16(&M.cpu, a_throttle + 2u * (uint32_t)h, (uint16_t)thr);
         static int thr_log = -1; /* tests: TM2PC_THROTTLE_LOG, human 1's throttle and place each second */
         if (thr_log < 0) thr_log = getenv("TM2PC_THROTTLE_LOG") != NULL;
@@ -363,6 +367,10 @@ int humans_steer(int h) /* human h's stick tilt this step (0..4096) */
 }
 uint16_t humans_easy(int h) { return h >= 0 && h < HUMANS_MAX ? easy[h] : 0; }
 int humans_trade(int h) { return h >= 0 && h < HUMANS_MAX ? trade[h] : 0; } /* (vplus/fixes.c) */
+int humans_jump_safety(int h) /* (vplus/fixes.c) player h's jump's weapon switch safety, in steps (0 off .. 5: 250 ms) */
+{
+    return h >= 0 && h < HUMANS_MAX ? ((easy[h] >> 2) & 3) | (safety_hi[h] ? 4 : 0) : 0;
+}
 /* every human's input of a step as it was written (net/rb_state.c: a step re-run with the same input): the input
  * words and stick tilts in guest RAM, the easy energy buttons */
 enum { INPUTS_BYTES = HUMANS_MAX * 2 * 3 };

@@ -5029,7 +5029,8 @@ void vp_MoveCodes(CPU *c)
     int jump_on = on ? easy & 1 : bind_jump_combo(p), l1 = (pad & 0x0400) != 0, r1 = (pad & 0x0800) != 0;
     static int move_debug = -1; /* (tests: TM2PC_MOVE_DEBUG: the waits, and the selected weapon's changes) */
     if (move_debug < 0) move_debug = getenv("TM2PC_MOVE_DEBUG") != NULL;
-    int wait = on ? (easy >> 2) & 3 : bind_jump_safety(p);
+    int humans_jump_safety(int h); /* vplus/humans.c */
+    int wait = on ? humans_jump_safety(p) : bind_jump_safety(p);
     if (jump_on && l1 && r1) { /* (both held: no weapon switch; one waiting, dropped: a jump) */
         if (jump_wait_dir[p] && move_debug) fprintf(stderr, "controls: player %d jump: the waiting weapon switch dropped\n", p + 1);
         jump_wait_dir[p] = 0;
