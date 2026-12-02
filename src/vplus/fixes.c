@@ -3541,6 +3541,9 @@ static void ai_out_of_play(int k)
     mem_w8(&M.cpu, rec + 0x086, 0);    /* not burning */
     uint32_t obj = mem_r32(&M.cpu, GA(0x80188B38u) + 4u * (uint32_t)k);
     if (obj) guest_call(GA(0x80149604u), obj, 0, 0, 0);
+    /* its body object too, as a wreck's (carBodyObjectHide; ai_respawn shows it again): it carries the car's shadow, left
+     * on the ground under where the car was with no car over it (CutterXYZ's issue #71, Survival's waiting cars) */
+    guest_call(GA(0x80114E88u), car_key_of((int16_t)mem_r16(&M.cpu, rec + 0x006), mem_r32(&M.cpu, rec + 0x30)), 0, 0, 0);
 }
 /* co-op Survival: a player who is out waits for the next round (the other plays
  * on); both out: the run is over. Their car stays a wreck until then. */
