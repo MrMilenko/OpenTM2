@@ -494,6 +494,7 @@ void battle_key(const char *section, const char *key, const char *val)
             T->roster = (T->roster & ~(3u << 13)) | 1u << 12 | (!strcmp(val, "on") || !strcmp(val, "1") ? 3u << 13 : 0u);
         else if (!strcmp(key, "player_lives")) T->player_lives = clamp(atoi(val), 0, TOUR_LIVES_MAX);
         else if (!strcmp(key, "cpu_lives")) T->cpu_lives = clamp(atoi(val), 0, TOUR_LIVES_MAX);
+        else if (!strcmp(key, "versus_ending")) T->versus_no_ending = !atoi(val);
         else if (!strcmp(key, "versus_lives")) {
             int n = atoi(val);
             T->versus_lives = n < 0 ? 0 : n > TOUR_VERSUS_LIVES_MAX ? TOUR_VERSUS_LIVES_MAX : n;
@@ -589,6 +590,7 @@ void battle_write(FILE *f)
                    "Tooth)\nstages = %d\ndifficulty = %d\nroster = %04X\nversus_lives = %d\nplayer_lives = %d\ncpu_lives = %d\n",
                 k ? "versus_tournament" : "custom_tournament", T->stages, T->difficulty, T->roster, T->versus_lives,
                 T->player_lives, T->cpu_lives);
+        if (k) fprintf(f, "versus_ending = %d\n", !T->versus_no_ending);
         for (int i = 0; i < TOUR_STAGES_MAX; i++)
             fprintf(f, "stage%d = %d, %d, %d, %d, %d\n", i + 1, T->stage[i].arena, T->stage[i].enemies, T->stage[i].bosses,
                     T->stage[i].boss[0], T->stage[i].boss[1]);

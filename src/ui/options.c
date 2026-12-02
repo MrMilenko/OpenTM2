@@ -2463,6 +2463,7 @@ static int get_tour(int a)
     int s = a >> 2;
     switch (a & 3) {
     case 0: return s == 0 ? t->stages > TOUR_STAGES_MIN : s == 1 ? t->difficulty : s == 2 ? t->versus_lives
+                   : s == 6 ? !t->versus_no_ending
                    : s == 4 ? t->player_lives : s == 5 ? (t->cpu_lives > 0 ? t->cpu_lives - 1 : 0) : t->bosses_regular;
     case 1: return arena_list_index(t->stage[s].arena);
     case 2: return t->stage[s].enemies > 9 ? 9 : t->stage[s].enemies;
@@ -2480,6 +2481,7 @@ static void set_tour(int a, int v)
         else if (s == 2) t->versus_lives = v;
         else if (s == 4) t->player_lives = v;
         else if (s == 5) t->cpu_lives = v + 1;
+        else if (s == 6) t->versus_no_ending = !v;
         else t->bosses_regular = v;
         break;
     case 1: t->stage[s].arena = arena_list_value(v); break;
@@ -2521,6 +2523,8 @@ static void add_tour_rows(void)
         add_choice("Lives", "Each player's lives in a stage. The boss rounds: one life.", get_tour, /* (after the computer
                    * cars' rows, the user's 2026-11-17) */
                    set_tour, 2 << 2, lives_values, TOUR_VERSUS_LIVES_MAX + 1)->small = 1;
+        add_choice("Winner's ending", "On: after the final standings, everyone watches the champion's car's ending "
+                   "together (nothing is unlocked).", get_tour, set_tour, 6 << 2, onoff_values, 2)->small = 1;
     } else {
         static const char *const player_lives_values[TOUR_LIVES_MAX + 1] = {"AS THE TOURNAMENT'S", "1", "2", "3", "4", "5",
                                                                             "6", "7", "8", "9"};
@@ -12480,6 +12484,24 @@ static void versus_podium_show(void)
     battle_results(3, 3);
     void cd_audio_fade_stop(void); /* runtime/cd_audio.c */
     if (own_song) { cd_audio_fade_stop(); menu_loop_start(); } /* (its own song over with the standings: the menus' music on) */
+    if (!battle_tour()->versus_no_ending && (versus_final_champ >= 0 || versus_final_champ_ai >= 0)) {
+        /* the champion's ending, every machine at once after the same standings (the user's 2026-12-01, Enough Boxes's
+         * idea; the host's Winner's ending, on by default): their car's (a skin's: its car's; a mod character's: its own
+         * page), nothing unlocked; each one's own skip (X or Start) */
+        int car = versus_final_champ >= 0 ? (versus_final_champ < 16 ? trun.car[versus_final_champ] : -1)
+                : versus_final_champ_ai < versus_cpu_n ? versus_cpu[versus_final_champ_ai] : -1;
+        fprintf(stderr, "versus tournament: the winner's ending (car %d)\n", car);
+        if (car >= 0x20) {
+            char video[700];
+            int mod_car_picture(int number, const char *file, char *path, int size);
+            int has_video = mod_car_picture(car, "ending.mpg", video, sizeof video);
+            if (has_video) movie_begin();
+            ui_mod_ending(car);
+            if (has_video) movie_end();
+        } else if (car >= 0) {
+            play_movie(car);
+        }
+    }
     versus_podium = 0;
     versus_champion = versus_champion_ai = -1;
     fprintf(stderr, "versus tournament: %s\n", results_title_tour);
