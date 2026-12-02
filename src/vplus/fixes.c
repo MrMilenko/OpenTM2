@@ -7299,8 +7299,9 @@ static struct {
     unsigned ai_leaving;              /* (those leaving after this stage: off the standings once it is scored) */
     int joined[CARS_HUMANS_MAX];      /* a player who joined mid-tournament: the stage they joined at (1..; 0 from the start):
                                        * never the boss in it (the user's 2026-11-11: one full stage played first) */
-    unsigned tiebreak;                /* the sudden death after the last stage (the user's 2026-12-01): the players tied for
-                                       * the most points (bits), the others parked; 0 none */
+    unsigned tiebreak;                /* the sudden death after the last stage (the user's 2026-12-01): the contestants tied
+                                       * for the most points: bits 0-15 the players, 16-31 the computer cars (the user's
+                                       * 2026-12-02: computer or human); the others out of it; 0 none */
 } versus;
 int vp_game_mode(void) { return mem_r8(&M.cpu, GA(0x8016475Cu)); } /* (vplus/vplus.c: the game's mode: 1, 2 its tournament) */
 int vp_versus_boss_round_on(void) { return versus.on && versus.boss_round; } /* (ui/options.c: the stats' key) */
@@ -7346,39 +7347,53 @@ void vp_versus_podium(unsigned mask) /* (ui/options.c) the next round is the pod
 void vp_versus_podium_done(void) { versus.podium = versus.podium_ended = versus.sat_out = 0; }
 int vp_versus_duelist(int h)
 {
-    if (versus.on && versus.tiebreak) return h >= 0 && h < 32 && ((versus.tiebreak >> h) & 1);
+    if (versus.on && versus.tiebreak) return h >= 0 && h < 16 && ((versus.tiebreak >> h) & 1);
     return versus.on && versus.boss_round && (h == versus.duel_w || h == versus.duel_b);
 }
 int vp_versus_tiebreak_on(void) { return versus.on && versus.tiebreak != 0; }
 void vp_versus_points_set(int h, int v) { if (h >= 0 && h < CARS_HUMANS_MAX) versus.points[h] = v; } /* (tests: a tie) */
-void vp_versus_tiebreak(unsigned mask) /* (ui/options.c) the next round: the sudden death of these players (bits) */
+void vp_versus_ai_points_set(int k, int v) { if (k >= 0 && k < 16) versus.ai_points[k] = v; }         /* (tests: a tie) */
+void vp_versus_tiebreak(unsigned mask) /* (ui/options.c) the next round: the sudden death of these (players' bits, computer
+                                        * cars' from bit 16) */
 {
     versus.tiebreak = mask, versus.sat_out = 0;
-    fprintf(stderr, "versus: the sudden death (players %x)\n", mask);
+    fprintf(stderr, "versus: the sudden death (players %x, computer cars %x)\n", mask & 0xFFFFu, mask >> 16);
 }
-/* the sudden death over: its winner (the last of them in; +1, so the most points are theirs alone), -1 none (the last
- * ones out at the same step: it is played again) */
+int vp_versus_tiebreak_ai(int k) /* computer car k in the sudden death (its contestant: the stage's cars load as before) */
+{
+    return versus.on && versus.tiebreak && k >= 0 && k < 16 && ((versus.tiebreak >> (16 + k)) & 1);
+}
+/* the sudden death over: its winner (the last of them in; +1, so the most points are theirs alone): a player 0..15, a
+ * computer car 16 + k; -1 none (the last ones out at the same step: it is played again). Computer cars still in together
+ * once every player is out (the game's own end then): the better place in the last stage, then the first */
 int vp_versus_tiebreak_result(void)
 {
     if (!versus.on || !versus.tiebreak) return -1;
     int win = -1;
     uint64_t best = 0;
-    for (int h = 0; h < CARS_HUMANS_MAX; h++) {
-        if (!((versus.tiebreak >> h) & 1)) continue;
-        uint64_t o = versus.out_at[h] ? versus.out_at[h] : UINT64_MAX;
-        if (o > best) best = o, win = h;
-        else if (o == best) win = -1; /* (a tie at the top: no one) */
+    for (int c = 0; c < 32; c++) {
+        if (!((versus.tiebreak >> c) & 1)) continue;
+        uint64_t t = c < 16 ? versus.out_at[c] : versus.ai_out_at[c - 16], o = t ? t : UINT64_MAX;
+        if (o > best) best = o, win = c;
+        else if (o == best) {
+            int a = win >= 16 ? versus.ai_last[win - 16] : 0, b = c >= 16 ? versus.ai_last[c - 16] : 0;
+            if (win >= 16 && c >= 16 && o == UINT64_MAX) { if (b && (!a || b < a)) win = c; } /* (both computer cars still in) */
+            else win = -1; /* (a tie at the top: no one) */
+        }
     }
     memset(versus.last, 0, sizeof versus.last);
     memset(versus.last_points, 0, sizeof versus.last_points);
     memset(versus.ai_last, 0, sizeof versus.ai_last);
     memset(versus.ai_last_points, 0, sizeof versus.ai_last_points);
-    for (int h = 0; h < CARS_HUMANS_MAX; h++) if ((versus.tiebreak >> h) & 1) versus.last[h] = 2;
-    if (win >= 0) versus.points[win] += 1, versus.last_points[win] = 1, versus.last[win] = 1;
-    fprintf(stderr, "versus: the sudden death: %s\n", win >= 0 ? "won" : "no one (again)");
+    for (int c = 0; c < 32; c++) if ((versus.tiebreak >> c) & 1) { if (c < 16) versus.last[c] = 2; else versus.ai_last[c - 16] = 2; }
+    if (win >= 0 && win < 16) versus.points[win] += 1, versus.last_points[win] = 1, versus.last[win] = 1;
+    if (win >= 16) versus.ai_points[win - 16] += 1, versus.ai_last_points[win - 16] = 1, versus.ai_last[win - 16] = 1;
+    fprintf(stderr, "versus: the sudden death: %s %d\n", win < 0 ? "no one (again)" : win < 16 ? "won by player" : "won by computer car",
+            win < 0 ? 0 : win < 16 ? win + 1 : win - 15);
     versus.tiebreak = 0, versus.sat_out = 0;
     versus.parked_at = vp_gv();
     memset(versus.out_at, 0, sizeof versus.out_at);
+    memset(versus.ai_out_at, 0, sizeof versus.ai_out_at);
     return win;
 }
 int vp_versus_parked(int h) { return versus.on && versus.boss_round && h >= 0 && h < 32 && ((versus.parked >> h) & 1); }
@@ -7470,7 +7485,7 @@ static void versus_frame(void) /* the boss round: at its start every player not 
     static uint32_t leave = 1;
     if (leave == 1) leave = port_sym("portHumanLeave");
     for (int h = 0; h < humans && h < CARS_HUMANS_MAX; h++) {
-        if (versus.podium ? (versus.podium >> h) & 1 : versus.tiebreak ? (versus.tiebreak >> h) & 1 : h == versus.duel_w || h == versus.duel_b) continue;
+        if (versus.podium ? (versus.podium >> h) & 1 : versus.tiebreak ? (versus.tiebreak >> h) & 1 && h < 16 : h == versus.duel_w || h == versus.duel_b) continue;
         if (mem_r8(&M.cpu, HUMAN_REC(h) + 0x9C)) continue;
         life[h].left = 0;
         /* parked, not destroyed (the user's 2026-11-07: they spawned and died at once, in the kill feed, and
@@ -7495,6 +7510,15 @@ static void versus_frame(void) /* the boss round: at its start every player not 
         fprintf(stderr, "versus: player %d sits the %s round out (%s)\n", h + 1, versus.podium ? "podium" : versus.tiebreak ? "sudden death" : "boss",
                 r == h ? "parked" : "destroyed");
     }
+    if (versus.tiebreak) { /* the sudden death: the stage's computer cars loaded as before (each one its contestant), those
+                            * not tied out of play, as Survival's waiting cars (no one's kill, no wreck) */
+        int vp_versus_ai_n(void);
+        for (int k = 0; k < vp_versus_ai_n(); k++)
+            if (!vp_versus_tiebreak_ai(k) && !mem_r8(&M.cpu, AI_REC(k) + 0x6C)) {
+                ai_out_of_play(k);
+                fprintf(stderr, "versus: computer car %d sits the sudden death out\n", k + 1);
+            }
+    }
 }
 int vp_versus_on(void) { return versus.on; }
 int vp_versus_points(int h) { return h >= 0 && h < CARS_HUMANS_MAX ? versus.points[h] : 0; }
@@ -7507,7 +7531,8 @@ void vp_versus_last(int h, int *place, int *won)
  * (the user's: by place only, no points for kills); a tie (two still in) shares the place */
 void versus_ai_out(int k) /* (vp_AiCarDamageUpdate) computer car k out of the stage */
 {
-    if (versus.on && !versus.boss_round && !versus.tiebreak && k >= 0 && k < 16 && !versus.ai_out_at[k]) versus.ai_out_at[k] = vp_gv() + 1;
+    if (versus.on && !versus.boss_round && (!versus.tiebreak || vp_versus_tiebreak_ai(k)) && k >= 0 && k < 16 && !versus.ai_out_at[k])
+        versus.ai_out_at[k] = vp_gv() + 1;
 }
 int vp_versus_ai_n(void) /* the stage's computer cars (the contestants after the players) */
 {
@@ -7520,7 +7545,8 @@ int vp_versus_out_now(int human, int ai)
 {
     if (!versus.on) return 0;
     if (human >= 0 && human < CARS_HUMANS_MAX) return versus.out_at[human] != 0 || coop_out[human] || human_gone[human];
-    if (ai >= 0 && ai < 16) return versus.ai_out_at[ai] != 0 || ((versus.boss_round || versus.tiebreak) && ai < vp_versus_ai_n());
+    if (ai >= 0 && ai < 16) return versus.ai_out_at[ai] != 0 || (versus.boss_round && ai < vp_versus_ai_n()) ||
+                                   (versus.tiebreak && !vp_versus_tiebreak_ai(ai));
     return 0;
 }
 void vp_versus_ai_last(int k, int *place, int *won)

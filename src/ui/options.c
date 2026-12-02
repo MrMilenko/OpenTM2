@@ -11815,9 +11815,12 @@ static uint32_t tour_next_stage(void)
     if (!level) level = arena_level(arena_random());
     int humans = play_players > 2 ? play_players : mem_r8(&M.cpu, S + 4) < 1 ? 1 : mem_r8(&M.cpu, S + 4);
     int n = tour_match.opponents < opponents_playable() ? tour_match.opponents : opponents_playable();
-    int vp_versus_tiebreak_on(void); /* vplus/fixes.c */
-    if (trun.versus && (vp_versus_boss_driver() >= 0 || vp_versus_tiebreak_on())) n = 0; /* (a Versus Tournament's boss
-                                                                     * round: the two only; the sudden death: the tied only) */
+    int vp_versus_tiebreak_on(void), vp_versus_tiebreak_ai(int k); /* vplus/fixes.c */
+    int sudden_ai = 0; /* (a computer car in the sudden death: the stage's computer cars load as before, each its contestant;
+                        * those not in it are out of play at its start, vplus/fixes.c) */
+    for (int k = 0; k < 16; k++) sudden_ai |= vp_versus_tiebreak_ai(k);
+    if (trun.versus && (vp_versus_boss_driver() >= 0 || (vp_versus_tiebreak_on() && !sudden_ai))) n = 0; /* (a Versus
+                                              * Tournament's boss round: the two only; the sudden death: the tied only) */
     if (trun.versus && versus_podium == 2) n = podium_ai_n;
     int m = cars_arena_room(level) - humans;
     guest_call(GA(0x80137814u), S, (uint32_t)level, 0, 0);
@@ -12005,30 +12008,45 @@ static int versus_sudden_death(int humans, int again)
     void vp_versus_tiebreak(unsigned mask);
     int top = -1, n = 0;
     unsigned mask = 0;
+    int vp_versus_ai_left(int k); /* vplus/fixes.c: a computer car a player joining took the place of (off the standings) */
+    int na = vp_versus_ai_n() > versus_cpu_n ? vp_versus_ai_n() : versus_cpu_n;
+    if (na > 16) na = 16;
     static int test_tied; /* (once: the sudden death's winner then ahead) */
-    if (!again && !test_tied && getenv("TM2PC_TEST_VERSUS_TIE")) { /* tests (every machine): every player on the leader's points */
+    if (!again && !test_tied && getenv("TM2PC_TEST_VERSUS_TIE")) { /* tests (every machine): every player on the leader's
+                                                                   * points (=2: the first computer car too) */
         test_tied = 1;
-        void vp_versus_points_set(int h, int v); /* vplus/fixes.c */
+        void vp_versus_points_set(int h, int v), vp_versus_ai_points_set(int k, int v); /* vplus/fixes.c */
         int most = 0;
         for (int h = 0; h < humans && h < 16; h++) if (vp_versus_points(h) > most) most = vp_versus_points(h);
+        for (int k = 0; k < na; k++) if (vp_versus_ai_points(k) > most) most = vp_versus_ai_points(k);
         for (int h = 0; h < humans && h < 16; h++) vp_versus_points_set(h, most);
+        if (atoi(getenv("TM2PC_TEST_VERSUS_TIE")) == 2 && na > 0) vp_versus_ai_points_set(0, most);
     }
+    /* everyone tied for the most points, players and computer cars alike (the user's 2026-12-02) */
+    int humans_in = 0;
     for (int h = 0; h < humans && h < 16; h++) {
         if (vp_human_left_match(h) || vp_spectator(h)) continue;
         int pts = vp_versus_points(h);
         if (pts > top) top = pts, mask = 1u << h, n = 1;
         else if (pts == top) mask |= 1u << h, n++;
     }
-    if (n < 2) return 0;
-    int na = vp_versus_ai_n() > versus_cpu_n ? vp_versus_ai_n() : versus_cpu_n;
-    for (int k = 0; k < na && k < 16; k++) if (vp_versus_ai_points(k) > top) return 0; /* (a computer car ahead: its) */
+    for (int k = 0; k < na; k++) {
+        if (vp_versus_ai_left(k)) continue;
+        int pts = vp_versus_ai_points(k);
+        if (pts > top) top = pts, mask = 1u << (16 + k), n = 1;
+        else if (pts == top) mask |= 1u << (16 + k), n++;
+    }
+    for (int h = 0; h < 16; h++) humans_in += (mask >> h) & 1;
+    /* (computer cars only: no round, the game ends one with no player in at once; the board's order decides) */
+    if (n < 2 || !humans_in) return 0;
     vp_versus_tiebreak(mask);
     if (again) snprintf(results_title_tour, sizeof results_title_tour, "NO ONE LEFT: SUDDEN DEATH AGAIN!");
     else snprintf(results_title_tour, sizeof results_title_tour, "TIED AT %d POINTS: SUDDEN DEATH!", top);
     upper(results_title_tour);
     battle_results(3, 3);
-    fprintf(stderr, "versus tournament: SUDDEN DEATH (players %x, %d points%s)\n", mask, top, again ? ", again" : "");
-    trun.next = TOUR_NEXT_STAGE; /* (the same stage: its arena again, the tied players only) */
+    fprintf(stderr, "versus tournament: SUDDEN DEATH (players %x, computer cars %x, %d points%s)\n", mask & 0xFFFFu, mask >> 16, top,
+            again ? ", again" : "");
+    trun.next = TOUR_NEXT_STAGE; /* (the same stage: its arena again, the tied ones only) */
     results_title_tour[0] = 0;
     return 1;
 }
@@ -12051,10 +12069,9 @@ static void versus_stage_end(void)
     int vp_versus_tiebreak_on(void), vp_versus_tiebreak_result(void); /* vplus/fixes.c */
     int sudden = vp_versus_tiebreak_on(), sudden_win = -2;
     if (sudden) { /* the sudden death played: its winner +1 and the tournament (no one: again, below) */
-        sudden_win = vp_versus_tiebreak_result();
-        const char *wn = sudden_win >= 0 ? match_human_name(sudden_win) : NULL;
-        if (sudden_win >= 0) snprintf(results_title_tour, sizeof results_title_tour, "%s WINS THE SUDDEN DEATH!", wn ? wn : "PLAYER");
-        fprintf(stderr, "versus tournament: the sudden death won by player %d\n", sudden_win + 1);
+        sudden_win = vp_versus_tiebreak_result(); /* (a player 0..15, a computer car 16 + k, -1 none) */
+        fprintf(stderr, "versus tournament: the sudden death won by %s %d\n", sudden_win >= 16 ? "computer car" : "player",
+                sudden_win >= 16 ? sudden_win - 15 : sudden_win + 1);
     } else if (vp_versus_boss_driver() >= 0) { /* the boss round played: +3 for its winner, +10 for the boss */
         int vp_versus_duel(int *w, int *b); /* vplus/fixes.c */
         vp_versus_duel(&stats_duel_w, &stats_duel_b); /* (its report: below, at the results) */
@@ -12121,7 +12138,7 @@ static void versus_stage_end(void)
         else snprintf(results_title_tour, sizeof results_title_tour, "STAGE %d OF %d", trun.stage + 1, trun.n);
     }
     if (last && versus_sudden_death(humans, sudden && sudden_win < 0)) return; /* (tied for the most points: the sudden death next) */
-    if (sudden && sudden_win >= 0) { const char *lw = match_human_name(sudden_win); snprintf(results_title_tour, sizeof results_title_tour, "%s WINS THE TOURNAMENT!", lw ? lw : "PLAYER"); }
+    if (sudden && sudden_win >= 0 && sudden_win < 16) { const char *lw = match_human_name(sudden_win); snprintf(results_title_tour, sizeof results_title_tour, "%s WINS THE TOURNAMENT!", lw ? lw : "PLAYER"); }
     upper(results_title_tour);
     versus_champion = last ? versus_leader(humans) : -1; /* (the final: the champion's card, the celebration) */
     versus_champion_ai = -1;
