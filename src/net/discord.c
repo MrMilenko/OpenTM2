@@ -22,7 +22,7 @@
 #endif
 
 #ifndef DISCORD_APP_ID
-#define DISCORD_APP_ID "" /* (the OpenTM2 application's id, the Discord Developer Portal's: CMakeLists.txt) */
+#define DISCORD_APP_ID "1577704242943365230" /* (the OpenTM2 application's id, from the Discord Developer Portal) */
 #endif
 
 typedef struct {
