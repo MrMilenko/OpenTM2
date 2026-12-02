@@ -256,6 +256,12 @@ static void keyframe(uint64_t frame)
     KT.n = net_state_raw(&KT.raw);
     if (!KT.n) { fprintf(stderr, "replay: no keyframe at frame %llu\n", (unsigned long long)frame); return; }
     flush_block();
+    { /* the arena the keyframe has (a battle joined while it was on: the host's, not the one this PC loaded first, which
+       * its 'B' chunk names; Joodeh's 2026-12-01: "1 OF 34: LOS ANGELES" played Cyburbia) */
+        char a[32];
+        snprintf(a, sizeof a, "arena = %d\n", mem_r8(&M.cpu, GA(0x8016475Cu) + 24));
+        chunk_text('A', a);
+    }
     KT.frame = (uint32_t)frame;
     KT.t0 = t0;
     KT.zn = 0;
@@ -628,8 +634,10 @@ static void play_frame(uint64_t frame)
         }
         return;
     }
-    if (!P.key_in) { /* the battle's keyframe at its frame (1: the battle's start; online, the host's state's) */
-        if (frame < CB->key_frame) return;
+    if (!P.key_in) { /* the battle's keyframe at its first frame (it has its own frame: a battle joined while it was on, its
+                      * keyframe the host's state's, later; until then the battle this PC loaded ran, its players still
+                      * and the viewer's pad on one of them: Joodeh's 2026-12-01) */
+        if (frame < 1) return;
         P.key_in = 1;
         if (!net_state_whole_load(CB->key, CB->key_n)) { fprintf(stderr, "replay: the keyframe did not load\n"); play_quit("no keyframe"); return; }
         void killcam_state_replaced(void); /* vplus/killcam.c: the snapshots from the keyframe on */
@@ -818,7 +826,7 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
         int tag = fgetc(f);
         uint32_t n;
         if (tag == EOF || fread(&n, 4, 1, f) != 1) break;
-        if (tag == 'H' || tag == 'B' || tag == 'E' || tag == 'T') {
+        if (tag == 'H' || tag == 'B' || tag == 'E' || tag == 'T' || tag == 'A') {
             uint8_t *b = malloc(n + 1);
             if (!b || fread(b, 1, n, f) != n) { free(b); break; }
             b[n] = 0;
@@ -834,6 +842,9 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
                 if ((v = strstr(t, "layout = "))) sscanf(v + 9, "%39s", o->layout);
                 if ((v = strstr(t, "date = "))) sscanf(v + 7, "%23[^\n]", o->date);
                 if ((v = strstr(t, "online = "))) o->online = atoi(v + 9);
+            } else if (tag == 'A' && o->battles > 0 && (v = strstr(t, "arena = "))) { /* (its keyframe's: the arena it was) */
+                if (o->battles == 1) o->arena = atoi(v + 8);
+                if (o->battles <= REPLAY_INFO_BATTLES) o->arenas[o->battles - 1] = (unsigned char)atoi(v + 8);
             } else if (tag == 'B') {
                 if (!o->battles && (v = strstr(t, "arena = "))) o->arena = atoi(v + 8);
                 if (o->battles < REPLAY_INFO_BATTLES && (v = strstr(t, "arena = "))) o->arenas[o->battles] = (unsigned char)atoi(v + 8);

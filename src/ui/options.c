@@ -19316,6 +19316,10 @@ void F_8012A910_orig(CPU *c);
 static void tournament_lineup(void)
 {
     battle_overlay_off();
+    int replay_online(void); /* vplus/replay.c */
+    if (replay_online()) return; /* (an online match's replay: its players' cars and the round's players come with the
+                                  * battle's keyframe, after this: all Hammerheads, every player of the server in a boss
+                                  * round; Joodeh's 2026-12-01) */
     const uint32_t set = GA(0x8016475Cu); /* the session settings */
     int four_computer_cars(void); /* vplus/four.c: the computer cars (a 3-4 player tournament's count has players 3-4 in it) */
     int level = mem_r8(&M.cpu, set + 24), humans = mem_r8(&M.cpu, set + 4), opps = four_computer_cars();
