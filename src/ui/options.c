@@ -12032,8 +12032,9 @@ static void versus_stage_end(void)
             int w = 0, low = 0x7FFFFFFF, n = 0, pick[16], lows = 0;
             int vp_human_left_match(int h); /* vplus/fixes.c: a player who left (online): never the boss */
             for (int h = 0; h < humans; h++) { int place, won; vp_versus_last(h, &place, &won); (void)won; if (place == 1) { w = h; break; } }
-            /* who can drive the boss (the user's, 2026-11-11): the bottom 4 in points, the stage's winner never (then the
-             * bottom 5 less the winner); more than 4 tied for last: all of them. The wheel shows only these */
+            /* who can drive the boss: the bottom quarter of the players in points (the user's 2026-12-01; it was the bottom
+             * 4 from 2026-11-11), rounded (4 players: the last one; 6 or 8: 2; 16: 4), at least 1, the stage's winner
+             * never; more tied for last than that: all of them. The wheel shows only these */
             int vp_versus_joined(int h); /* vplus/fixes.c: the stage a player joined at (0: from the start) */
             for (int h = 0; h < humans; h++) /* (one who joined this stage: a full stage played first, the user's) */
                 if (h != w && !vp_human_left_match(h) && vp_versus_joined(h) <= trun.stage) pick[n++] = h;
@@ -12043,7 +12044,8 @@ static void versus_stage_end(void)
                 }
             if (n) low = vp_versus_points(pick[0]);
             for (int i = 0; i < n; i++) lows += vp_versus_points(pick[i]) == low;
-            if (n > 4) n = lows > 4 ? lows : 4;
+            int quarter = (humans + 2) / 4 < 1 ? 1 : (humans + 2) / 4;
+            if (n > quarter) n = lows > quarter ? lows : quarter;
             if (!n) goto no_boss_round; /* (no one left to drive the boss: a stage as any other) */
             versus_wheel_n = n;
             memcpy(versus_wheel, pick, sizeof(int) * (size_t)n);
