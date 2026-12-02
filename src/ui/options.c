@@ -17439,6 +17439,8 @@ static void pm_input(void)
             naming.text[0] = 0;
             tc_on = 1, pm_open = 0, np_on = 0;
             pm_prev[0] = 0xFFFF; /* (its press not seen as the keyboard's) */
+            int input_new_key(void); /* runtime/input.c */
+            input_new_key(); /* (the keys held now seen: the T that opened it not typed into it, Slick!'s 2026-12-01) */
             menu_sound(0);
         }
         tc_was = held;
