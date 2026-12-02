@@ -13,6 +13,7 @@
 #else
 #include <time.h>
 #include <unistd.h>
+#undef L_SET /* BSD's <unistd.h> (macOS) names lseek's SEEK_SET so; the lobby's message L_SET below */
 #endif
 
 enum { CH_HELLO = 0x48, CH_LOBBY = 0x4C, CH_MATCH = 0x4D }; /* the first byte of a packet: 'H', 'L', 'M' */
