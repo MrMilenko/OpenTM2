@@ -15864,10 +15864,11 @@ static void duel_draw(int mode)
 void F_801290CC_orig(CPU *c);
 void ui_PadWait(CPU *c) /* padWaitConfirmOrTimeout(min, max) */
 {
-    if (carsel_in && !msg_on && c->r[4] == 30 && c->r[5] == 30) { /* car select, after a pick: the chosen face held 2.5 seconds
+    if (carsel_in && !msg_on && c->r[4] == 30 && c->r[5] == 30) { /* car select, after a pick: the chosen face held 1.5 seconds
         * (the game's own wait is half a second; on a PlayStation the globe's load from the disc kept the face up 3.1 s
-        * more, measured in DuckStation; loaded at once, the face flashed by: SG's 2026-11-30; 2.5 s, the user's) */
-        c->r[4] = c->r[5] = 150;
+        * more, measured in DuckStation; loaded at once, the face flashed by: SG's 2026-11-30; 2.5 s, the user's; 1.5 s
+        * from 2026-12-01: players found 2.5 too long) */
+        c->r[4] = c->r[5] = 90;
         F_801290CC_orig(c);
         return;
     }
