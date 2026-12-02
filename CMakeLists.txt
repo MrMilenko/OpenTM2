@@ -7,6 +7,11 @@
 #   cmake --build build/port
 cmake_minimum_required(VERSION 3.20)
 project(tm2pc C)
+# (before anything reads it: the release flags below and the simulation id; set further down, a first configure without
+# -DCMAKE_BUILD_TYPE had neither)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "" FORCE)
+endif()
 if(WIN32) # the executables' icon (assets/icon/opentm2.rc): llvm-mingw's resource compiler beside its clang
     get_filename_component(TM2PC_CC_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
     if(EXISTS "${TM2PC_CC_DIR}/llvm-windres.exe")
@@ -107,8 +112,8 @@ add_custom_command(
             "${TM2_INVENTORY}" "${TM2_EXE}"
     COMMENT "Recompiling SCUS-94306 to C")
 
-# The simulation id (tools/recomp/sim_id.py): builds from the same game executable, recompiler and port source play each
-# other online, whatever the OS or compiler (net/lobby.c lobby_build_id)
+# The simulation id (tools/recomp/sim_id.py): builds from the same game executable, recompiler, port source, PSY-Z and
+# compiler flags play each other online, whatever the OS or compiler (net/lobby.c lobby_build_id)
 file(GLOB_RECURSE SIM_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.c" "${CMAKE_SOURCE_DIR}/src/*.h"
      "${CMAKE_SOURCE_DIR}/src/*.json" "${RECOMP}/*.py")
 set(SIM_INPUTS ${SIM_SOURCES} "${CMAKE_SOURCE_DIR}/CMakeLists.txt" "${TM2_EXE}" "${TM2_INVENTORY}")
@@ -117,9 +122,17 @@ foreach(f TM2_ADDRMAP TM2_PORT_JSON TM2_ALT_EXE)
         list(APPEND SIM_INPUTS "${${f}}")
     endif()
 endforeach()
+# PSY-Z (its pinned commit and our patches) and the compiler flags: builds that differ there do not meet online
+file(GLOB SIM_PATCHES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/third_party/patches/*.patch")
+execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD WORKING_DIRECTORY "${PSYZ_DIR}"
+                OUTPUT_VARIABLE SIM_PSYZ OUTPUT_STRIP_TRAILING_WHITESPACE)
+string(TOUPPER "${CMAKE_BUILD_TYPE}" SIM_TYPE)
+list(APPEND SIM_INPUTS ${SIM_PATCHES})
+set(SIM_TEXT "text:psyz=${SIM_PSYZ}" "text:build_type=${CMAKE_BUILD_TYPE}" "text:c_flags=${CMAKE_C_FLAGS}"
+    "text:c_flags_type=${CMAKE_C_FLAGS_${SIM_TYPE}}")
 add_custom_command(
     OUTPUT "${GEN}/sim_id.h"
-    COMMAND Python3::Interpreter "${RECOMP}/sim_id.py" "${GEN}/sim_id.h" "${CMAKE_SOURCE_DIR}" ${SIM_INPUTS}
+    COMMAND Python3::Interpreter "${RECOMP}/sim_id.py" "${GEN}/sim_id.h" "${CMAKE_SOURCE_DIR}" ${SIM_INPUTS} ${SIM_TEXT}
     DEPENDS "${RECOMP}/sim_id.py" ${SIM_INPUTS}
     COMMENT "The simulation id")
 
@@ -241,9 +254,6 @@ target_compile_options(tm2pc PRIVATE "SHELL:-include ${CMAKE_SOURCE_DIR}/src/run
 if(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo" OR CMAKE_BUILD_TYPE STREQUAL "Release")
     target_compile_options(tm2pc PRIVATE -O3 -ffp-contract=off -flto=thin)
     target_link_options(tm2pc PRIVATE -flto=thin)
-endif()
-if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "" FORCE)
 endif()
 # Music decoders (public domain single-file libraries, pinned in COMMIT files)
 target_include_directories(tm2pc PRIVATE third_party/dr_libs third_party/stb third_party/pl_mpeg)
