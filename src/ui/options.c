@@ -12993,6 +12993,14 @@ void ui_TitleScreen(CPU *c)
         if (to) {
             int replay_battle_live(void);
             play_players = rp;
+            int replay_online(void); /* vplus/replay.c */
+            if (replay_online()) { /* an online match's: every player another PC's, as a spectator's (one view, no pad
+                                    * of the viewer's driving a car; Joodeh's 2026-12-01: four views and his pad on
+                                    * Roadkill) */
+                int8_t none[16];
+                memset(none, -1, sizeof none);
+                humans_set_map(rp, none);
+            }
             battle_live = replay_battle_live(); /* (a tournament's level: the port's Challenge Match rules off, as it ran) */
             battle_new_match = 1;
             menu_loop_stop_all(0);
@@ -16853,6 +16861,8 @@ static int match_human_picture(int h)
 }
 static const char *match_human_name(int h)
 {
+    const char *replay_human_name(int h); /* vplus/replay.c: a replay's, as recorded (not this PC's profiles) */
+    if (replay_human_name(h)) return replay_human_name(h);
     Lobby *l = netplay_lobby();
     if (netplay_human_name(h)) return netplay_human_name(h); /* (a player who left since: still theirs) */
     if (l && netplay_in_match()) {

@@ -3646,7 +3646,10 @@ static void watcher_frame(void)
      * doesn't work online", 2026-11-30). Run it here, once a step (not in a re-run), through the wrap (vp_CarCameraUpdate:
      * the car watched); this machine's camera state only, not hashed */
     extern int rbs_resimulating;
-    if (netplay_watching() && wv[0].on && !wv[0].free && feats_in_battle() && !rbs_resimulating && !killcam_replaying)
+    /* (an online match's replay too: every player another PC's there, as a watcher's; its camera stood still, Joodeh's
+     * 2026-12-01) */
+    int replay_online(void); /* vplus/replay.c */
+    if ((netplay_watching() || replay_online()) && wv[0].on && !wv[0].free && feats_in_battle() && !rbs_resimulating && !killcam_replaying)
         guest_call(GA(0x80102BE8u), view_rec(0), 0, 0, 0); /* viewCarCameraUpdate(the record, view 0) */
 }
 void vp_watch_again(void) /* (net/game_tm2.c) a state from the host in place */
@@ -6081,7 +6084,9 @@ static void slot_name(int slot, char *out, size_t n)
     int h = slot_human(slot), k = slot_ai(slot);
     const char *ui_match_human_name(int h); /* ui/options.c */
     int netplay_in_match(void);             /* net/game_tm2.c */
-    if (h >= 0 && netplay_in_match()) snprintf(out, n, "%s", ui_match_human_name(h)); /* online: each player's own name (this
+    const char *replay_human_name(int h); /* vplus/replay.c: a replay's names, as recorded */
+    if (h >= 0 && replay_human_name(h)) snprintf(out, n, "%s", replay_human_name(h));
+    else if (h >= 0 && netplay_in_match()) snprintf(out, n, "%s", ui_match_human_name(h)); /* online: each player's own name (this
                                                        * PC's profile was every machine's player 1, the others PLAYER N) */
     else if (h == 0) snprintf(out, n, "%s", profile_signed_in() ? profile_name() : "PLAYER 1");
     else if (h == 1) snprintf(out, n, "%s", profile_p2_name()[0] ? profile_p2_name() : "PLAYER 2");
@@ -6097,7 +6102,9 @@ void vp_human_name_upper(int h, char *out, size_t n) /* player h's name as the f
 {
     const char *ui_match_human_name(int h); /* ui/options.c */
     int netplay_in_match(void);             /* net/game_tm2.c */
-    if (netplay_in_match()) snprintf(out, n, "%s", ui_match_human_name(h) ? ui_match_human_name(h) : "PLAYER");
+    const char *replay_human_name(int h); /* vplus/replay.c */
+    if (replay_human_name(h)) snprintf(out, n, "%s", replay_human_name(h));
+    else if (netplay_in_match()) snprintf(out, n, "%s", ui_match_human_name(h) ? ui_match_human_name(h) : "PLAYER");
     else if (h == 0) snprintf(out, n, "%s", profile_signed_in() ? profile_name() : "PLAYER 1");
     else if (h == 1) snprintf(out, n, "%s", profile_p2_name()[0] ? profile_p2_name() : "PLAYER 2");
     else snprintf(out, n, "%s", h < 4 && ui_extra_player_name(h)[0] ? ui_extra_player_name(h) : h == 2 ? "PLAYER 3" : h == 3 ? "PLAYER 4" : "PLAYER");
