@@ -16110,6 +16110,7 @@ static int net_tour_over(CPU *c) /* an online tournament over (the title next: w
 }
 static void net_tour_leave(void);
 static int net_quit_leaving; /* (below: the online menu's QUIT, the battle quit) */
+static int rematch_reload;   /* (below: REMATCH or RETRY chosen: the match loaded again, not its round restarted) */
 void ui_ScrollText(CPU *c)
 {
     const uint32_t S = SETTINGS_BLOCK;
@@ -16149,6 +16150,12 @@ void ui_ScrollText(CPU *c)
         if (trun.on) tour_end();
         battle_live = 0;
         c->r[2] = TITLE_SCREEN_FN;
+    } else if (rematch_reload && battle_live && !netplay_in_match()) { /* REMATCH / RETRY: the same match loaded again, its
+                                                                     * cars and settings as they were (as a custom tournament's
+                                                                     * next stage: the opponents' screen, then the load) */
+        rematch_reload = 0;
+        fprintf(stderr, "challenge match: the rematch loaded again\n");
+        c->r[2] = GA(0x80131EECu);
     } else if (net_tour_over(c)) {
     } else if (battle_live && mode == 3 && trun.on && trun.next != TOUR_NEXT_NONE) {
         c->r[2] = tour_next_stage(); /* a custom tournament's next stage (or this one again): its opponents, then on */
@@ -19296,6 +19303,9 @@ static int battle_results(int result, int mode)
         if (pressed & (B_UP | B_DOWN | B_LEFT | B_RIGHT)) { sel = !sel; menu_sound(0); dirty = 1; }
         else if (pressed & (B_CROSS | B_START)) chosen = sel;
         else if (pressed & B_CIRCLE) chosen = 1;
+        static int test_pick = -2, test_frames; /* tests: TM2PC_TEST_RESULTS_PICK=0 (REMATCH / RETRY) or 1, after a second */
+        if (test_pick == -2) test_pick = getenv("TM2PC_TEST_RESULTS_PICK") ? atoi(getenv("TM2PC_TEST_RESULTS_PICK")) : -1;
+        if (test_pick >= 0 && ++test_frames >= 60) { chosen = test_pick; test_frames = 0; }
         PsyzSize size = menu_canvas_size();
         if (size.w > 0 && size.h > 0 && (dirty || size.w != canvas.w || size.h != canvas.h) &&
             image_resize(&canvas, size.w, size.h)) {
@@ -19582,6 +19592,8 @@ void ui_MainLoop(CPU *c) /* rtMainLoop: one round, its result */
         feats_flush();
         if (trun.on) { tour_stage_end(r, mode); c->r[2] = 2; } /* a custom tournament's stage: on to the next, or out */
         else if (battle_results(r, mode) || netplay_in_match()) c->r[2] = 2; /* the runner quits (a server's match: no rematch yet) */
+        else { rematch_reload = 1; c->r[2] = 2; } /* REMATCH / RETRY: the runner quits, the match loaded again (ui_ScrollText):
+                                                     * its arena as new, not as the last one left it (CutterXYZ's issue #113) */
     }
 }
 
