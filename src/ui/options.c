@@ -13524,6 +13524,14 @@ void F_801291CC_orig(CPU *c);
 void ui_ScreenWait(CPU *c)
 {
     uint32_t ra = c->r[31];
+    if (!carsel_active && c->r[4] == 0 && c->r[5] == 120) { /* the cards before the title (Sony's two, DEVELOPED BY: the
+        * game's main, its only 2-second waits): a press shows the next one, not every one skipped at once (each press
+        * one step, the SingleTrac logo and the title movie too: the user's 2026-12-01, KinggzZ's) */
+        F_801291CC_orig(c);
+        if (c->r[2]) fprintf(stderr, "intro: a card skipped\n");
+        c->r[2] = 0;
+        return;
+    }
     if (!carsel_active || ra < CAR_SELECT_START || ra >= CAR_SELECT_END) {
         F_801291CC_orig(c);
         return;
