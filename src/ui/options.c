@@ -467,6 +467,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE,
        ACT_GT_DESC, ACT_SURVIVAL_START, ACT_RECHECK_PADS, ACT_LOBBY_CAR, ACT_LOBBY_EDIT, ACT_LOBBY_QUIT, ACT_TOUR_START,
        ACT_NET_MODE, ACT_NET_REFRESH, ACT_NET_JOIN, ACT_NET_NAME, ACT_NET_GAME, ACT_NET_CREATE, ACT_NET_SAY, ACT_NET_START,
        ACT_NET_LEAVE, ACT_NET_PL_ADD, ACT_NET_PL_REMOVE, ACT_NET_PLAYER, ACT_NET_CAR, ACT_NET_KICK, ACT_NET_VOTEKICK, ACT_NET_MAKE_HOST,
+       ACT_NET_BAN,
        ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME, ACT_RP_WATCH, ACT_RP_RENAME, ACT_RP_DELETE,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
        ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_NET_MODS_GET, ACT_NET_PASSWORD }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
@@ -507,6 +508,11 @@ static LobbyCell lobby_cell[ROWS_MAX];
 /* Network Play (its pages: below, before build) */
 enum { NET_GAME_CHALLENGE, NET_GAME_TOURNAMENT, NET_GAME_SURVIVAL, NET_GAME_VERSUS, NET_GAMES };
 static int net_lan;                 /* the LAN pages (else Online) */
+/* a friend's Join from Discord (ui_discord_tick): the server by its name and its host's; 1 the title opens Network Play,
+ * 2 the browser looks for it in the internet's list (dj_since: since when), then joins it as the browser's Join */
+static char dj_server[40], dj_host[40];
+static int dj_state;
+static uint64_t dj_since;
 static int net_game_from = -1;      /* the Network Play page that opened the server's game pages */
 static void net_pictures(void);      /* (below) */
 static int net_hosting;             /* the game pages end with Create server (Back to server) */
@@ -1318,6 +1324,13 @@ static void set_mod_limit(int a, int v)
 }
 static const char *const assist_values[2] = {"OFF", "AUTO"};
 static int get_ping_assist(int a) { (void)a; return settings_ping_assist != 0; }
+static int get_discord(int a) { return a ? settings_discord_join != 0 : settings_discord != 0; }
+static void set_discord(int a, int v) /* (0 the status, 1 Join) */
+{
+    if (a) settings_discord_join = v != 0;
+    else settings_discord = v != 0;
+    settings_save_section("network");
+}
 static void set_ping_assist(int a, int v) { (void)a; settings_ping_assist = v != 0; settings_save_section("network"); }
 static int get_cpu_characters(int a) { (void)a; return mods_cpu_characters(); }
 static void set_cpu_characters(int a, int v) { (void)a; mods_set_cpu_characters(v); }
@@ -3317,7 +3330,7 @@ static int net_sync(void)
     int st = lobby_status(l);
     if (st != net_status_seen) {
         static const char *const why[] = {NULL, NULL, "Another version of the game: both need the same build.",
-                                          "The server is full.", "You were removed from this server.",
+                                          "The server is full.", "You are banned from this server for now (up to 3 hours).",
                                           "The server cannot be reached.", "You were removed from the server.",
                                           "Wrong password. This server is private: type its password."};
         if (st >= LOBBY_REFUSED_BUILD && why[st]) {
@@ -3722,8 +3735,24 @@ static void net_refresh(void) /* the servers found (LAN: those answering; tests:
             net_list_n ? ", the test samples listed" : ""); /* (the answers come after: not a count of 0) */
 }
 /* the LAN browser: the servers that answered (each frame while the question is out); NET_REBUILD when the list grew */
+static int net_action(int act, int arg); /* (below) */
 static int net_browser_tick(void)
 {
+    if (dj_state == 2) { /* a Join from Discord: that server, once listed */
+        for (int i = 0; i < net_list_n; i++)
+            if (net_list[i].addr[0] && !strcmp(net_list[i].name, dj_server) && !strcmp(net_list[i].host, dj_host)) {
+                dj_state = 0;
+                fprintf(stderr, "discord: joining \"%s\"\n", dj_server);
+                return net_action(ACT_NET_JOIN, i);
+            }
+        if (SDL_GetTicks() - dj_since > 15000) {
+            dj_state = 0;
+            char msg[120];
+            snprintf(msg, sizeof msg, "%s's server \"%s\" was not found (closed, or not listed online).", dj_host, dj_server);
+            net_chat_add("SERVER", msg);
+            fprintf(stderr, "discord: %s\n", msg);
+        }
+    }
     LobbyListing found[32];
     int n = netplay_lan_results(found, 32), real = 0, out = -1;
     for (int i = 0; i < net_list_n; i++) real += net_list[i].addr[0] != 0;
@@ -4262,9 +4291,14 @@ static void net_player_rows(void)
         add_choice("Mute", "Their voice and chat, for you.", get_net_mute, set_net_mute, id - 20, onoff_values, 2);
         if (c->mach1 > 0) assist_row((c->mach1 - 1) % SES_MAX_NODES);
         add_page(net_server.host ? "Kick from server" : "Vote to kick", PAGE_ACTION,
-                 net_server.host ? "Remove them from the server." : "Ask the server to remove them (a vote of the players).");
+                 net_server.host ? "Remove them from the server. They can join again." : "Ask the server to remove them (a vote of the players).");
         rows[row_count - 1].act = net_server.host ? ACT_NET_KICK : ACT_NET_VOTEKICK;
         rows[row_count - 1].arg = id - 20;
+        if (net_server.host) {
+            add_page("Ban from server", PAGE_ACTION, "Remove them and keep them out of this server for 3 hours (until it closes, if sooner).");
+            rows[row_count - 1].act = ACT_NET_BAN;
+            rows[row_count - 1].arg = id - 20;
+        }
         if (net_server.host && netplay_lobby() && !netplay_in_match()) { /* (the user's: the server handed over, in the lobby) */
             add_page("Make host", PAGE_ACTION, "Give them the server: they host it from now on. You stay in as a player.");
             rows[row_count - 1].act = ACT_NET_MAKE_HOST;
@@ -4722,14 +4756,17 @@ static int net_action(int act, int arg)
         return NET_BACK;
     }
     case ACT_NET_KICK:
+    case ACT_NET_BAN:
     case ACT_NET_VOTEKICK: {
         char msg[64];
         int who = arg >= 0 && arg < net_remote_n ? arg : 0;
-        snprintf(msg, sizeof msg, act == ACT_NET_KICK ? "%s was kicked." : "A vote to kick %s started.", net_remote[who].name);
+        snprintf(msg, sizeof msg, act == ACT_NET_KICK ? "%s was kicked." : act == ACT_NET_BAN ? "%s was banned for 3 hours." : "A vote to kick %s started.",
+                 net_remote[who].name);
         if (netplay_lobby()) { /* (a real server: the machine) */
             if (act == ACT_NET_KICK) lobby_kick(netplay_lobby(), net_remote_node[who]);
+            else if (act == ACT_NET_BAN) lobby_ban(netplay_lobby(), net_remote_node[who]);
             else lobby_kick_vote(netplay_lobby(), net_remote_node[who]);
-        } else if (act == ACT_NET_KICK) net_kicked |= 1u << who;
+        } else if (act == ACT_NET_KICK || act == ACT_NET_BAN) net_kicked |= 1u << who;
         net_chat_add("SERVER", msg);
         fprintf(stderr, "network: %s\n", msg);
         return NET_BACK;
@@ -5178,6 +5215,10 @@ static void build(PageId page)
         add_choice("High Ping Assist", "Auto: with a high ping to the host, your moves go early to arrive on time. Your "
                    "controls respond a bit later. A blue ping in the lobby means it is on.",
                    get_ping_assist, set_ping_assist, 0, assist_values, 2);
+        add_choice("Discord status", "On: your Discord profile shows you playing OpenTM2 and what you are doing (Discord's app "
+                   "running on this PC).", get_discord, set_discord, 0, onoff_values, 2);
+        add_choice("Discord join", "On: in a server, your Discord friends can join you from your Discord profile.",
+                   get_discord, set_discord, 1, onoff_values, 2);
         add(ROW_HEADER, "Server discovery", NULL);
         int custom = settings_masters[0] != 0;
         char a[8][48];
@@ -11815,9 +11856,12 @@ static uint32_t tour_next_stage(void)
     if (!level) level = arena_level(arena_random());
     int humans = play_players > 2 ? play_players : mem_r8(&M.cpu, S + 4) < 1 ? 1 : mem_r8(&M.cpu, S + 4);
     int n = tour_match.opponents < opponents_playable() ? tour_match.opponents : opponents_playable();
-    int vp_versus_tiebreak_on(void); /* vplus/fixes.c */
-    if (trun.versus && (vp_versus_boss_driver() >= 0 || vp_versus_tiebreak_on())) n = 0; /* (a Versus Tournament's boss
-                                                                     * round: the two only; the sudden death: the tied only) */
+    int vp_versus_tiebreak_on(void), vp_versus_tiebreak_ai(int k); /* vplus/fixes.c */
+    int sudden_ai = 0; /* (a computer car in the sudden death: the stage's computer cars load as before, each its contestant;
+                        * those not in it are out of play at its start, vplus/fixes.c) */
+    for (int k = 0; k < 16; k++) sudden_ai |= vp_versus_tiebreak_ai(k);
+    if (trun.versus && (vp_versus_boss_driver() >= 0 || (vp_versus_tiebreak_on() && !sudden_ai))) n = 0; /* (a Versus
+                                              * Tournament's boss round: the two only; the sudden death: the tied only) */
     if (trun.versus && versus_podium == 2) n = podium_ai_n;
     int m = cars_arena_room(level) - humans;
     guest_call(GA(0x80137814u), S, (uint32_t)level, 0, 0);
@@ -12005,30 +12049,45 @@ static int versus_sudden_death(int humans, int again)
     void vp_versus_tiebreak(unsigned mask);
     int top = -1, n = 0;
     unsigned mask = 0;
+    int vp_versus_ai_left(int k); /* vplus/fixes.c: a computer car a player joining took the place of (off the standings) */
+    int na = vp_versus_ai_n() > versus_cpu_n ? vp_versus_ai_n() : versus_cpu_n;
+    if (na > 16) na = 16;
     static int test_tied; /* (once: the sudden death's winner then ahead) */
-    if (!again && !test_tied && getenv("TM2PC_TEST_VERSUS_TIE")) { /* tests (every machine): every player on the leader's points */
+    if (!again && !test_tied && getenv("TM2PC_TEST_VERSUS_TIE")) { /* tests (every machine): every player on the leader's
+                                                                   * points (=2: the first computer car too) */
         test_tied = 1;
-        void vp_versus_points_set(int h, int v); /* vplus/fixes.c */
+        void vp_versus_points_set(int h, int v), vp_versus_ai_points_set(int k, int v); /* vplus/fixes.c */
         int most = 0;
         for (int h = 0; h < humans && h < 16; h++) if (vp_versus_points(h) > most) most = vp_versus_points(h);
+        for (int k = 0; k < na; k++) if (vp_versus_ai_points(k) > most) most = vp_versus_ai_points(k);
         for (int h = 0; h < humans && h < 16; h++) vp_versus_points_set(h, most);
+        if (atoi(getenv("TM2PC_TEST_VERSUS_TIE")) == 2 && na > 0) vp_versus_ai_points_set(0, most);
     }
+    /* everyone tied for the most points, players and computer cars alike (the user's 2026-12-02) */
+    int humans_in = 0;
     for (int h = 0; h < humans && h < 16; h++) {
         if (vp_human_left_match(h) || vp_spectator(h)) continue;
         int pts = vp_versus_points(h);
         if (pts > top) top = pts, mask = 1u << h, n = 1;
         else if (pts == top) mask |= 1u << h, n++;
     }
-    if (n < 2) return 0;
-    int na = vp_versus_ai_n() > versus_cpu_n ? vp_versus_ai_n() : versus_cpu_n;
-    for (int k = 0; k < na && k < 16; k++) if (vp_versus_ai_points(k) > top) return 0; /* (a computer car ahead: its) */
+    for (int k = 0; k < na; k++) {
+        if (vp_versus_ai_left(k)) continue;
+        int pts = vp_versus_ai_points(k);
+        if (pts > top) top = pts, mask = 1u << (16 + k), n = 1;
+        else if (pts == top) mask |= 1u << (16 + k), n++;
+    }
+    for (int h = 0; h < 16; h++) humans_in += (mask >> h) & 1;
+    /* (computer cars only: no round, the game ends one with no player in at once; the board's order decides) */
+    if (n < 2 || !humans_in) return 0;
     vp_versus_tiebreak(mask);
     if (again) snprintf(results_title_tour, sizeof results_title_tour, "NO ONE LEFT: SUDDEN DEATH AGAIN!");
     else snprintf(results_title_tour, sizeof results_title_tour, "TIED AT %d POINTS: SUDDEN DEATH!", top);
     upper(results_title_tour);
     battle_results(3, 3);
-    fprintf(stderr, "versus tournament: SUDDEN DEATH (players %x, %d points%s)\n", mask, top, again ? ", again" : "");
-    trun.next = TOUR_NEXT_STAGE; /* (the same stage: its arena again, the tied players only) */
+    fprintf(stderr, "versus tournament: SUDDEN DEATH (players %x, computer cars %x, %d points%s)\n", mask & 0xFFFFu, mask >> 16, top,
+            again ? ", again" : "");
+    trun.next = TOUR_NEXT_STAGE; /* (the same stage: its arena again, the tied ones only) */
     results_title_tour[0] = 0;
     return 1;
 }
@@ -12051,10 +12110,9 @@ static void versus_stage_end(void)
     int vp_versus_tiebreak_on(void), vp_versus_tiebreak_result(void); /* vplus/fixes.c */
     int sudden = vp_versus_tiebreak_on(), sudden_win = -2;
     if (sudden) { /* the sudden death played: its winner +1 and the tournament (no one: again, below) */
-        sudden_win = vp_versus_tiebreak_result();
-        const char *wn = sudden_win >= 0 ? match_human_name(sudden_win) : NULL;
-        if (sudden_win >= 0) snprintf(results_title_tour, sizeof results_title_tour, "%s WINS THE SUDDEN DEATH!", wn ? wn : "PLAYER");
-        fprintf(stderr, "versus tournament: the sudden death won by player %d\n", sudden_win + 1);
+        sudden_win = vp_versus_tiebreak_result(); /* (a player 0..15, a computer car 16 + k, -1 none) */
+        fprintf(stderr, "versus tournament: the sudden death won by %s %d\n", sudden_win >= 16 ? "computer car" : "player",
+                sudden_win >= 16 ? sudden_win - 15 : sudden_win + 1);
     } else if (vp_versus_boss_driver() >= 0) { /* the boss round played: +3 for its winner, +10 for the boss */
         int vp_versus_duel(int *w, int *b); /* vplus/fixes.c */
         vp_versus_duel(&stats_duel_w, &stats_duel_b); /* (its report: below, at the results) */
@@ -12121,7 +12179,7 @@ static void versus_stage_end(void)
         else snprintf(results_title_tour, sizeof results_title_tour, "STAGE %d OF %d", trun.stage + 1, trun.n);
     }
     if (last && versus_sudden_death(humans, sudden && sudden_win < 0)) return; /* (tied for the most points: the sudden death next) */
-    if (sudden && sudden_win >= 0) { const char *lw = match_human_name(sudden_win); snprintf(results_title_tour, sizeof results_title_tour, "%s WINS THE TOURNAMENT!", lw ? lw : "PLAYER"); }
+    if (sudden && sudden_win >= 0 && sudden_win < 16) { const char *lw = match_human_name(sudden_win); snprintf(results_title_tour, sizeof results_title_tour, "%s WINS THE TOURNAMENT!", lw ? lw : "PLAYER"); }
     upper(results_title_tour);
     versus_champion = last ? versus_leader(humans) : -1; /* (the final: the champion's card, the celebration) */
     versus_champion_ai = -1;
@@ -12817,6 +12875,7 @@ void ui_OnePlayerMenu(CPU *c)
 enum { TITLE_PROFILES = -2 };
 static int title_run(void)
 {
+    if (dj_state == 1 && profile_signed_in() && !netplay_lobby()) return 1; /* (a Join from Discord: Network Play) */
     int sel = 0, dirty = 1, held_for[2] = {0}, chosen = -1, idle = 0, menu_key, ticks = 0, hair_frame = -1;
     int loops = cd_audio_loop_count(), pressed_this_play = 0;
     uint16_t prev = 0xFFFF;
@@ -12945,6 +13004,15 @@ static void net_play(CPU *c, int resume)
             if (getenv("TM2PC_NET_SCRIPT")) script = getenv("TM2PC_NET_SCRIPT");
             if (script) script_tick = 600 - 24;
         } else run_open_on = PAGE_NET_SERVER;
+        if (!resume && dj_state == 1) { /* a Join from Discord: the internet's servers, looked through as they come */
+            dj_state = 2;
+            dj_since = SDL_GetTicks();
+            net_lan = 0;
+            net_hosting = net_in_server = 0;
+            net_refresh();
+            run_open_on = PAGE_NET_BROWSER;
+            fprintf(stderr, "discord: looking for \"%s\" (host %s)\n", dj_server, dj_host);
+        }
         int r = resume ? net_next_match() : -1; /* (a playlist: its next match straight away, no lobby between) */
         if (r != LOCAL_BATTLE) r = run(PAGE_NETWORK);
         else run_open_on = -1;
@@ -16093,6 +16161,7 @@ static int net_tour_over(CPU *c) /* an online tournament over (the title next: w
 }
 static void net_tour_leave(void);
 static int net_quit_leaving; /* (below: the online menu's QUIT, the battle quit) */
+static int rematch_reload;   /* (below: REMATCH or RETRY chosen: the match loaded again, not its round restarted) */
 void ui_ScrollText(CPU *c)
 {
     const uint32_t S = SETTINGS_BLOCK;
@@ -16132,6 +16201,12 @@ void ui_ScrollText(CPU *c)
         if (trun.on) tour_end();
         battle_live = 0;
         c->r[2] = TITLE_SCREEN_FN;
+    } else if (rematch_reload && battle_live && !netplay_in_match()) { /* REMATCH / RETRY: the same match loaded again, its
+                                                                     * cars and settings as they were (as a custom tournament's
+                                                                     * next stage: the opponents' screen, then the load) */
+        rematch_reload = 0;
+        fprintf(stderr, "challenge match: the rematch loaded again\n");
+        c->r[2] = GA(0x80131EECu);
     } else if (net_tour_over(c)) {
     } else if (battle_live && mode == 3 && trun.on && trun.next != TOUR_NEXT_NONE) {
         c->r[2] = tour_next_stage(); /* a custom tournament's next stage (or this one again): its opponents, then on */
@@ -17448,6 +17523,11 @@ static int np_on, np_sel, np_sure, np_sure_sel; /* the menu shown (else the Play
 static int net_quit_asked;            /* QUIT chosen: the battle quits at the next step (net/game_tm2.c, ui_net_quit_take) */
 static int net_quit_leaving;          /* (then) the menus leave the server for the title (ui_ScrollText) */
 int ui_net_quit_take(void) { int q = net_quit_asked; net_quit_asked = 0; if (q) net_quit_leaving = 1; return q; }
+void ui_net_cut_off(void) /* (net/game_tm2.c) this machine lost the connection to everyone: out, as QUIT, and told why */
+{
+    net_quit_leaving = 1;
+    net_chat_add("SERVER", "Connection lost: you were cut off from the server, so you left the match.");
+}
 int ui_net_menu_holds(int slot) { return (pm_open >= 0 && pm_open == slot && !pv_on) || (mf_slot >= 0 && mf_slot == slot); }
 static void net_pause_reopen(int slot) { pm_open = slot; np_on = 1; np_sure = 0; pm_sub = -1; pm_prev[slot & 3] = 0xFFFF; }
 unsigned ui_net_muted(void) { return net_mute_node; }            /* (net/game_tm2.c: voices dropped) */
@@ -17609,14 +17689,22 @@ static void pm_input(void)
             }
             continue;
         }
-        if (pm_sub >= 0) { /* a player's actions */
-            if (pressed & (B_UP | B_DOWN)) { pm_sub_sel = !pm_sub_sel; menu_sound(0); }
+        if (pm_sub >= 0) { /* a player's actions (MUTE, KICK or VOTE TO KICK; the host's BAN) */
+            int n_acts = l && lobby_is_host(l) ? 3 : 2;
+            if (pressed & B_UP) { pm_sub_sel = (pm_sub_sel + n_acts - 1) % n_acts; menu_sound(0); }
+            if (pressed & B_DOWN) { pm_sub_sel = (pm_sub_sel + 1) % n_acts; menu_sound(0); }
             if (pressed & B_CIRCLE) { pm_sub = -1; menu_sound(0); }
             if (pressed & B_CROSS) {
                 int node = node_of[pm_sub];
                 if (pm_sub_sel == 0) {
                     net_mute_node ^= 1u << node;
                     fprintf(stderr, "players menu: %s %s\n", (net_mute_node >> node) & 1 ? "muted" : "unmuted", pm_node_name(node));
+                } else if (l && lobby_is_host(l) && pm_sub_sel == 2) {
+                    char msg[64];
+                    snprintf(msg, sizeof msg, "%s was banned for 3 hours.", pm_node_name(node));
+                    lobby_ban(l, node);
+                    net_chat_add("SERVER", msg);
+                    fprintf(stderr, "players menu: banned %s\n", pm_node_name(node));
                 } else if (l && lobby_is_host(l)) {
                     lobby_kick(l, node);
                     fprintf(stderr, "players menu: kicked %s\n", pm_node_name(node));
@@ -17975,9 +18063,10 @@ static int pm_frame(Image *sb, int *shown)
             text_draw(sb, tag, X(&v, bx + 300), text_top_for_center(cy, ls), ls, COPPER);
             if (!gone && node >= 0 && ((talking >> node) & 1)) draw_mic(&v, X(&v, bx + 278), Y(&v, y + rh / 2 - 7), S(&v, 14), mic_on, 0); /* (talking) */
             if (pm_sub == h) { /* its actions, beside it */
-                const char *acts[2] = {(net_mute_node >> node) & 1 ? "UNMUTE" : "MUTE", lobby_is_host(l) ? "KICK" : "VOTE TO KICK"};
-                for (int k = 0; k < 2; k++) {
-                    int ay = Y(&v, y + rh / 2 + (k ? rh * 0.5f : -rh * 0.5f) + 2);
+                const char *acts[3] = {(net_mute_node >> node) & 1 ? "UNMUTE" : "MUTE", lobby_is_host(l) ? "KICK" : "VOTE TO KICK", "BAN"};
+                int n_acts = lobby_is_host(l) ? 3 : 2;
+                for (int k = 0; k < n_acts; k++) {
+                    int ay = Y(&v, y + rh / 2 + (n_acts == 3 ? (k - 1) * rh * 0.6f : (k ? rh * 0.5f : -rh * 0.5f)) + 2);
                     text_draw(sb, acts[k], X(&v, bx + bw - 120), text_top_for_center(ay, S(&v, 10)), S(&v, 10),
                               pm_sub_sel == k ? ORANGE : GRAY);
                 }
@@ -19274,6 +19363,9 @@ static int battle_results(int result, int mode)
         if (pressed & (B_UP | B_DOWN | B_LEFT | B_RIGHT)) { sel = !sel; menu_sound(0); dirty = 1; }
         else if (pressed & (B_CROSS | B_START)) chosen = sel;
         else if (pressed & B_CIRCLE) chosen = 1;
+        static int test_pick = -2, test_frames; /* tests: TM2PC_TEST_RESULTS_PICK=0 (REMATCH / RETRY) or 1, after a second */
+        if (test_pick == -2) test_pick = getenv("TM2PC_TEST_RESULTS_PICK") ? atoi(getenv("TM2PC_TEST_RESULTS_PICK")) : -1;
+        if (test_pick >= 0 && ++test_frames >= 60) { chosen = test_pick; test_frames = 0; }
         PsyzSize size = menu_canvas_size();
         if (size.w > 0 && size.h > 0 && (dirty || size.w != canvas.w || size.h != canvas.h) &&
             image_resize(&canvas, size.w, size.h)) {
@@ -19560,6 +19652,8 @@ void ui_MainLoop(CPU *c) /* rtMainLoop: one round, its result */
         feats_flush();
         if (trun.on) { tour_stage_end(r, mode); c->r[2] = 2; } /* a custom tournament's stage: on to the next, or out */
         else if (battle_results(r, mode) || netplay_in_match()) c->r[2] = 2; /* the runner quits (a server's match: no rematch yet) */
+        else { rematch_reload = 1; c->r[2] = 2; } /* REMATCH / RETRY: the runner quits, the match loaded again (ui_ScrollText):
+                                                     * its arena as new, not as the last one left it (CutterXYZ's issue #113) */
     }
 }
 
@@ -19711,4 +19805,70 @@ void ui_MoviePlayEnding(CPU *c) /* moviePlayEnding(settings, name, frames, wide,
     if (number < 0) { F_8012B898_orig(c); return; }
     ui_mod_ending(number);
     c->r[2] = 0;
+}
+
+/* ---- Discord (net/discord.c; the user's 2026-12-02): what this player is doing, on their Discord profile, once a
+ * second; in a server, a Join for Discord friends: the server by its name and its host's (the joining game finds it in
+ * the internet's list, as the server browser does: no address given to Discord) ---- */
+#include "net/discord.h"
+#include <time.h>
+void ui_discord_tick(void)
+{
+    { /* a friend's Join from Discord: "1|server|host" (ui_discord_tick's join below); taken at the title (title_run) */
+        char secret[160];
+        if (discord_take_join(secret, sizeof secret) && !strncmp(secret, "1|", 2)) {
+            char *a = secret + 2, *b = strchr(a, '|');
+            if (b) {
+                *b++ = 0;
+                snprintf(dj_server, sizeof dj_server, "%s", a);
+                snprintf(dj_host, sizeof dj_host, "%s", b);
+                dj_state = 1;
+                fprintf(stderr, "discord: a Join for \"%s\" (host %s): at the title\n", dj_server, dj_host);
+                if (!netplay_in_match()) net_chat_add("SERVER", "Joining from Discord: back at the title, Network Play opens.");
+            }
+        }
+    }
+    static uint64_t next;
+    uint64_t now = SDL_GetTicks();
+    if (now < next) return;
+    next = now + 1000;
+    static char kind_was[160];
+    static int64_t since;
+    char details[128] = "", state[128] = "", party[64] = "", join[160] = "";
+    int size = 0, max = 0;
+    Lobby *l = netplay_lobby();
+    const uint32_t S = GA(0x8016475Cu);
+    int level = mem_r8(&M.cpu, S + 24);
+    const char *arena = level >= 1 && level < 13 ? tournament_arenas[level] : "";
+    if (l && net_in_server) {
+        const LobbyView *v = lobby_view(l);
+        static const char *const games[NET_GAMES] = {"Challenge Match", "Co-op Tournament", "Survival", "Versus Tournament"};
+        const char *game = net_server.game >= 0 && net_server.game < NET_GAMES ? games[net_server.game] : "Online";
+        for (int n = 0; n < SES_MAX_NODES; n++) if (v->m[n].present) size += v->m[n].count;
+        max = net_room();
+        if (netplay_in_match() && battle_live) {
+            if (trun.on && trun.versus) snprintf(details, sizeof details, "%s: stage %d of %d", game, trun.stage + 1, trun.n);
+            else snprintf(details, sizeof details, "%s%s%s", game, arena[0] ? ": " : "", arena);
+        } else snprintf(details, sizeof details, "%s: in the lobby", game);
+        snprintf(state, sizeof state, "Online: %d of %d players", size, max > size ? max : size);
+        int hn = lobby_host_node(l);
+        const char *host = hn >= 0 && hn < SES_MAX_NODES && v->m[hn].count ? v->m[hn].p[0].name : "";
+        unsigned hash = 2166136261u;
+        for (const char *q = v->server; *q; q++) hash = (hash ^ (uint8_t)*q) * 16777619u;
+        for (const char *q = host; *q; q++) hash = (hash ^ (uint8_t)*q) * 16777619u;
+        snprintf(party, sizeof party, "server-%08x", hash);
+        if (v->server[0] && host[0]) snprintf(join, sizeof join, "1|%s|%s", v->server, host); /* (format 1: server, host) */
+    } else if (battle_live || (trun.on && game_started)) {
+        if (survival_on) snprintf(details, sizeof details, "Survival: round %d", vp_survival_round() + 1);
+        else if (trun.on) snprintf(details, sizeof details, "Custom Tournament: stage %d of %d", trun.stage + 1, trun.n);
+        else snprintf(details, sizeof details, "Challenge Match%s%s", arena[0] ? ": " : "", arena);
+        snprintf(state, sizeof state, "%s", play_players > 1 ? "Local play, split screen" : "Local play");
+    } else if (game_started && mem_r8(&M.cpu, S) == 1 && arena[0]) {
+        snprintf(details, sizeof details, "Tournament: %s", arena);
+        snprintf(state, sizeof state, "Local play");
+    } else snprintf(details, sizeof details, "In the menus");
+    char kind[160]; /* (the time shown counts from when this activity began: not each stage, round or player count) */
+    snprintf(kind, sizeof kind, "%s|%s", party[0] ? party : details, l ? "" : state);
+    if (strcmp(kind, kind_was)) { snprintf(kind_was, sizeof kind_was, "%s", kind); since = (int64_t)time(NULL); }
+    discord_set(details, state, party, size, max > size ? max : size, join, since);
 }
