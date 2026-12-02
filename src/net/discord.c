@@ -19,6 +19,10 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <spawn.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+extern char **environ;
 #endif
 
 #ifndef DISCORD_APP_ID
@@ -92,13 +96,17 @@ typedef int Conn;
 static Conn conn_open(void)
 {
     const char *dirs[4] = {getenv("XDG_RUNTIME_DIR"), getenv("TMPDIR"), getenv("TMP"), "/tmp"};
+    /* (Linux: Discord's Flatpak and Snap packages, and Vesktop's Flatpak, keep the socket in a folder of their own
+     * under the runtime folder) */
+    static const char *const sub[] = {"", "app/com.discordapp.Discord/", "snap.discord/",
+                                      ".flatpak/dev.vencord.Vesktop/xdg-run/"};
     for (int d = 0; d < 4; d++) {
         if (!dirs[d] || !dirs[d][0]) continue;
-        for (int i = 0; i < 10; i++) {
+        for (int i = 0; i < 10 * 4; i++) {
             struct sockaddr_un a;
             memset(&a, 0, sizeof a);
             a.sun_family = AF_UNIX;
-            snprintf(a.sun_path, sizeof a.sun_path, "%s/discord-ipc-%d", dirs[d], i);
+            snprintf(a.sun_path, sizeof a.sun_path, "%s/%sdiscord-ipc-%d", dirs[d], sub[i / 10], i % 10);
             int s = socket(AF_UNIX, SOCK_STREAM, 0);
             if (s < 0) continue;
             if (connect(s, (struct sockaddr *)&a, sizeof a) == 0) return s;
@@ -151,6 +159,47 @@ static void register_launch(void)
     RegSetKeyValueW(HKEY_CURRENT_USER, sub, NULL, REG_SZ, exe, (DWORD)((wcslen(exe) + 1) * sizeof(wchar_t)));
     _snwprintf(sub, sizeof sub / sizeof sub[0], L"%ls\\shell\\open\\command", key);
     RegSetKeyValueW(HKEY_CURRENT_USER, sub, NULL, REG_SZ, cmd, (DWORD)((wcslen(cmd) + 1) * sizeof(wchar_t)));
+#elif defined(__linux__)
+    /* Linux: the same as a hidden application of the user's for the discord-<id> links (what Discord opens), made the
+     * default with xdg-mime; the executable started with no arguments, as on Windows. An AppImage: its file, not the
+     * executable inside its mount. macOS: none (the app bundle's URL type, when there is one); Join still works
+     * with the game running */
+    static int done;
+    if (done || !settings_discord_join) return;
+    done = 1;
+    char exe[1024] = "", dir[1100], path[1200], name[96], entry[1400];
+    const char *appimage = getenv("APPIMAGE");
+    if (appimage && *appimage && strlen(appimage) < sizeof exe) snprintf(exe, sizeof exe, "%s", appimage);
+    else {
+        ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+        if (n <= 0) return;
+        exe[n] = 0;
+    }
+    const char *data = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+    if (data && *data) snprintf(dir, sizeof dir, "%s/applications", data);
+    else if (home && *home) snprintf(dir, sizeof dir, "%s/.local/share/applications", home);
+    else return;
+    snprintf(name, sizeof name, "opentm2-discord-%s.desktop", app_id());
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    snprintf(entry, sizeof entry,
+             "[Desktop Entry]\nType=Application\nName=OpenTM2\nExec=\"%s\"\nNoDisplay=true\n"
+             "MimeType=x-scheme-handler/discord-%s;\n", exe, app_id());
+    char old[1400] = "";
+    FILE *f = fopen(path, "r");
+    if (f) {
+        old[fread(old, 1, sizeof old - 1, f)] = 0;
+        fclose(f);
+        if (!strcmp(old, entry)) return; /* (as the last run left it) */
+    }
+    mkdir(dir, 0755);
+    if (!(f = fopen(path, "w"))) return;
+    fputs(entry, f);
+    fclose(f);
+    char mime[96];
+    snprintf(mime, sizeof mime, "x-scheme-handler/discord-%s", app_id());
+    char *argv[] = {"xdg-mime", "default", name, mime, NULL};
+    pid_t pid;
+    if (posix_spawnp(&pid, "xdg-mime", NULL, NULL, argv, environ) == 0) waitpid(pid, NULL, 0); /* (none: the file alone) */
 #endif
 }
 
