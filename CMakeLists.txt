@@ -169,6 +169,7 @@ add_executable(tm2pc
     src/net/upnp.c
     src/net/lobby_mods.c
     src/net/friends.c
+    src/net/discord.c
     src/net/voice.c
     src/net/voice_io.c
     src/runtime/update.c

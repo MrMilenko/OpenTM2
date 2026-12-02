@@ -1804,6 +1804,8 @@ static void dropin_learn(void)
 }
 void netplay_poll(void) /* each VBlank and each menu frame: the server's packets (a machine silent 5 s has left) */
 {
+    void ui_discord_tick(void); /* ui/options.c: the Discord status (net/discord.c), once a second */
+    ui_discord_tick();
     friends_poll(now_ms(), friends_page, lob && internet);
     if (lob) lobby_set_assist(lob, settings_ping_assist); /* (High Ping Assist: the others show this machine's ping blue) */
     static int friend_all = -1; /* tests: TM2PC_TEST_FRIEND_ALL, every other player asked, every request accepted */
@@ -1821,8 +1823,6 @@ void netplay_poll(void) /* each VBlank and each menu frame: the server's packets
         }
     }
     if (lob) lobby_poll(lob, now_ms());
-    if (lob) lobby_mods_frame(); /* (host: the list to newcomers, the mods' files to who asked) */
-    if (lob) lag_pump(); /* (tests: a bad connection's held packets) */
     { /* tests: TM2PC_NET_TEST_KICK=V,N (or TM2PC_NET_TEST_BAN=V,N): the host kicks (bans) machine N at VBlank V */
         static int read, kv = -1, kn = -1, ban;
         if (!read) {
@@ -1839,6 +1839,8 @@ void netplay_poll(void) /* each VBlank and each menu frame: the server's packets
             else lobby_kick(lob, kn);
         }
     }
+    if (lob) lobby_mods_frame(); /* (host: the list to newcomers, the mods' files to who asked) */
+    if (lob) lag_pump(); /* (tests: a bad connection's held packets) */
     if (lob && ng.on && ng.ses) /* a machine through the relay: its state paced under the relay's share */
     {
         int relayed = 0; /* (the relay's share split between them: two machines' states at once stayed over the cap) */
