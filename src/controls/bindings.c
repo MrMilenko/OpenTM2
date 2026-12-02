@@ -119,9 +119,9 @@ int bind_jump_combo(int player) { return player >= 0 && player <= 3 && jump_comb
 /* with L1 + R1 jump: a lone shoulder's weapon switch waits this many game steps (0 off, 1-3: 50, 100, 150 ms) for the
  * other shoulder (then a jump, no switch) */
 static int jump_safety[4] = {1, 1, 1, 1};
-static const char *const jump_safety_keys[4] = {"off", "50", "100", "150"};
+static const char *const jump_safety_keys[6] = {"off", "50", "100", "150", "200", "250"}; /* (200, 250: Oaf's 2026-12-01) */
 int bind_jump_safety(int player) { return player >= 0 && player <= 3 ? jump_safety[player] : 0; }
-void bind_set_jump_safety(int player, int v) { if (player >= 0 && player <= 3 && v >= 0 && v <= 3) jump_safety[player] = v; }
+void bind_set_jump_safety(int player, int v) { if (player >= 0 && player <= 3 && v >= 0 && v <= 5) jump_safety[player] = v; }
 void bind_set_jump_combo(int player, int on) { if (player >= 0 && player <= 3) jump_combo[player] = on != 0; }
 int bind_easy_energy(int player) { return player >= 0 && player <= 3 && easy_energy[player]; }
 void bind_set_easy_energy(int player, int on) { if (player >= 0 && player <= 3) easy_energy[player] = on != 0; }
@@ -370,8 +370,8 @@ int bind_ini_key(const char *key, const char *val)
     if ((key[0] == 'p') && key[1] >= '1' && key[1] <= '4' && key[2] == '_') {
         int p = key[1] - '1', on = !strcmp(val, "yes") || !strcmp(val, "on") || !strcmp(val, "1");
         if (!strcmp(key + 3, "jump_l1_r1")) { jump_combo[p] = on; return 1; }
-        if (!strcmp(key + 3, "jump_safety")) { /* off, 50, 100, 150 (ms) */
-            for (int v = 0; v < 4; v++) if (!strcmp(val, jump_safety_keys[v])) jump_safety[p] = v;
+        if (!strcmp(key + 3, "jump_safety")) { /* off, 50, 100, 150, 200, 250 (ms) */
+            for (int v = 0; v < 6; v++) if (!strcmp(val, jump_safety_keys[v])) jump_safety[p] = v;
             return 1;
         }
         if (!strcmp(key + 3, "energy_dpad")) { easy_energy[p] = on; return 1; }

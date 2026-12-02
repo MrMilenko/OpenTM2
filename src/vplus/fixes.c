@@ -3646,7 +3646,10 @@ static void watcher_frame(void)
      * doesn't work online", 2026-11-30). Run it here, once a step (not in a re-run), through the wrap (vp_CarCameraUpdate:
      * the car watched); this machine's camera state only, not hashed */
     extern int rbs_resimulating;
-    if (netplay_watching() && wv[0].on && !wv[0].free && feats_in_battle() && !rbs_resimulating && !killcam_replaying)
+    /* (an online match's replay too: every player another PC's there, as a watcher's; its camera stood still, Joodeh's
+     * 2026-12-01) */
+    int replay_online(void); /* vplus/replay.c */
+    if ((netplay_watching() || replay_online()) && wv[0].on && !wv[0].free && feats_in_battle() && !rbs_resimulating && !killcam_replaying)
         guest_call(GA(0x80102BE8u), view_rec(0), 0, 0, 0); /* viewCarCameraUpdate(the record, view 0) */
 }
 void vp_watch_again(void) /* (net/game_tm2.c) a state from the host in place */
@@ -5026,7 +5029,8 @@ void vp_MoveCodes(CPU *c)
     int jump_on = on ? easy & 1 : bind_jump_combo(p), l1 = (pad & 0x0400) != 0, r1 = (pad & 0x0800) != 0;
     static int move_debug = -1; /* (tests: TM2PC_MOVE_DEBUG: the waits, and the selected weapon's changes) */
     if (move_debug < 0) move_debug = getenv("TM2PC_MOVE_DEBUG") != NULL;
-    int wait = on ? (easy >> 2) & 3 : bind_jump_safety(p);
+    int humans_jump_safety(int h); /* vplus/humans.c */
+    int wait = on ? humans_jump_safety(p) : bind_jump_safety(p);
     if (jump_on && l1 && r1) { /* (both held: no weapon switch; one waiting, dropped: a jump) */
         if (jump_wait_dir[p] && move_debug) fprintf(stderr, "controls: player %d jump: the waiting weapon switch dropped\n", p + 1);
         jump_wait_dir[p] = 0;
@@ -6081,7 +6085,9 @@ static void slot_name(int slot, char *out, size_t n)
     int h = slot_human(slot), k = slot_ai(slot);
     const char *ui_match_human_name(int h); /* ui/options.c */
     int netplay_in_match(void);             /* net/game_tm2.c */
-    if (h >= 0 && netplay_in_match()) snprintf(out, n, "%s", ui_match_human_name(h)); /* online: each player's own name (this
+    const char *replay_human_name(int h); /* vplus/replay.c: a replay's names, as recorded */
+    if (h >= 0 && replay_human_name(h)) snprintf(out, n, "%s", replay_human_name(h));
+    else if (h >= 0 && netplay_in_match()) snprintf(out, n, "%s", ui_match_human_name(h)); /* online: each player's own name (this
                                                        * PC's profile was every machine's player 1, the others PLAYER N) */
     else if (h == 0) snprintf(out, n, "%s", profile_signed_in() ? profile_name() : "PLAYER 1");
     else if (h == 1) snprintf(out, n, "%s", profile_p2_name()[0] ? profile_p2_name() : "PLAYER 2");
@@ -6097,7 +6103,9 @@ void vp_human_name_upper(int h, char *out, size_t n) /* player h's name as the f
 {
     const char *ui_match_human_name(int h); /* ui/options.c */
     int netplay_in_match(void);             /* net/game_tm2.c */
-    if (netplay_in_match()) snprintf(out, n, "%s", ui_match_human_name(h) ? ui_match_human_name(h) : "PLAYER");
+    const char *replay_human_name(int h); /* vplus/replay.c */
+    if (replay_human_name(h)) snprintf(out, n, "%s", replay_human_name(h));
+    else if (netplay_in_match()) snprintf(out, n, "%s", ui_match_human_name(h) ? ui_match_human_name(h) : "PLAYER");
     else if (h == 0) snprintf(out, n, "%s", profile_signed_in() ? profile_name() : "PLAYER 1");
     else if (h == 1) snprintf(out, n, "%s", profile_p2_name()[0] ? profile_p2_name() : "PLAYER 2");
     else snprintf(out, n, "%s", h < 4 && ui_extra_player_name(h)[0] ? ui_extra_player_name(h) : h == 2 ? "PLAYER 3" : h == 3 ? "PLAYER 4" : "PLAYER");
@@ -7291,6 +7299,8 @@ static struct {
     unsigned ai_leaving;              /* (those leaving after this stage: off the standings once it is scored) */
     int joined[CARS_HUMANS_MAX];      /* a player who joined mid-tournament: the stage they joined at (1..; 0 from the start):
                                        * never the boss in it (the user's 2026-11-11: one full stage played first) */
+    unsigned tiebreak;                /* the sudden death after the last stage (the user's 2026-12-01): the players tied for
+                                       * the most points (bits), the others parked; 0 none */
 } versus;
 int vp_game_mode(void) { return mem_r8(&M.cpu, GA(0x8016475Cu)); } /* (vplus/vplus.c: the game's mode: 1, 2 its tournament) */
 int vp_versus_boss_round_on(void) { return versus.on && versus.boss_round; } /* (ui/options.c: the stats' key) */
@@ -7334,7 +7344,43 @@ void vp_versus_podium(unsigned mask) /* (ui/options.c) the next round is the pod
     fprintf(stderr, "versus: the podium round (players %x)\n", mask);
 }
 void vp_versus_podium_done(void) { versus.podium = versus.podium_ended = versus.sat_out = 0; }
-int vp_versus_duelist(int h) { return versus.on && versus.boss_round && (h == versus.duel_w || h == versus.duel_b); }
+int vp_versus_duelist(int h)
+{
+    if (versus.on && versus.tiebreak) return h >= 0 && h < 32 && ((versus.tiebreak >> h) & 1);
+    return versus.on && versus.boss_round && (h == versus.duel_w || h == versus.duel_b);
+}
+int vp_versus_tiebreak_on(void) { return versus.on && versus.tiebreak != 0; }
+void vp_versus_points_set(int h, int v) { if (h >= 0 && h < CARS_HUMANS_MAX) versus.points[h] = v; } /* (tests: a tie) */
+void vp_versus_tiebreak(unsigned mask) /* (ui/options.c) the next round: the sudden death of these players (bits) */
+{
+    versus.tiebreak = mask, versus.sat_out = 0;
+    fprintf(stderr, "versus: the sudden death (players %x)\n", mask);
+}
+/* the sudden death over: its winner (the last of them in; +1, so the most points are theirs alone), -1 none (the last
+ * ones out at the same step: it is played again) */
+int vp_versus_tiebreak_result(void)
+{
+    if (!versus.on || !versus.tiebreak) return -1;
+    int win = -1;
+    uint64_t best = 0;
+    for (int h = 0; h < CARS_HUMANS_MAX; h++) {
+        if (!((versus.tiebreak >> h) & 1)) continue;
+        uint64_t o = versus.out_at[h] ? versus.out_at[h] : UINT64_MAX;
+        if (o > best) best = o, win = h;
+        else if (o == best) win = -1; /* (a tie at the top: no one) */
+    }
+    memset(versus.last, 0, sizeof versus.last);
+    memset(versus.last_points, 0, sizeof versus.last_points);
+    memset(versus.ai_last, 0, sizeof versus.ai_last);
+    memset(versus.ai_last_points, 0, sizeof versus.ai_last_points);
+    for (int h = 0; h < CARS_HUMANS_MAX; h++) if ((versus.tiebreak >> h) & 1) versus.last[h] = 2;
+    if (win >= 0) versus.points[win] += 1, versus.last_points[win] = 1, versus.last[win] = 1;
+    fprintf(stderr, "versus: the sudden death: %s\n", win >= 0 ? "won" : "no one (again)");
+    versus.tiebreak = 0, versus.sat_out = 0;
+    versus.parked_at = vp_gv();
+    memset(versus.out_at, 0, sizeof versus.out_at);
+    return win;
+}
 int vp_versus_parked(int h) { return versus.on && versus.boss_round && h >= 0 && h < 32 && ((versus.parked >> h) & 1); }
 int vp_versus_boss_driver(void) { return versus.on && versus.boss_round ? versus.duel_b : -1; }
 /* ---- A split screen's spectators (online; the user's 2026-11-25) ----
@@ -7418,13 +7464,13 @@ static void versus_frame(void) /* the boss round: at its start every player not 
             }
         versus.parked = 0;
     }
-    if (!versus.on || !(versus.boss_round || versus.podium) || versus.sat_out || vp_gv() < versus.round_gv + 2) return;
+    if (!versus.on || !(versus.boss_round || versus.podium || versus.tiebreak) || versus.sat_out || vp_gv() < versus.round_gv + 2) return;
     versus.sat_out = 1;
     int humans = (int)mem_r32(&M.cpu, GA(0x80181014u));
     static uint32_t leave = 1;
     if (leave == 1) leave = port_sym("portHumanLeave");
     for (int h = 0; h < humans && h < CARS_HUMANS_MAX; h++) {
-        if (versus.podium ? (versus.podium >> h) & 1 : h == versus.duel_w || h == versus.duel_b) continue;
+        if (versus.podium ? (versus.podium >> h) & 1 : versus.tiebreak ? (versus.tiebreak >> h) & 1 : h == versus.duel_w || h == versus.duel_b) continue;
         if (mem_r8(&M.cpu, HUMAN_REC(h) + 0x9C)) continue;
         life[h].left = 0;
         /* parked, not destroyed (the user's 2026-11-07: they spawned and died at once, in the kill feed, and
@@ -7446,7 +7492,7 @@ static void versus_frame(void) /* the boss round: at its start every player not 
             watch_at[h] = vp_gv();  /* their view: the round's two at once */
             if (!versus.podium) versus.parked |= 1u << h;
         }
-        fprintf(stderr, "versus: player %d sits the %s round out (%s)\n", h + 1, versus.podium ? "podium" : "boss",
+        fprintf(stderr, "versus: player %d sits the %s round out (%s)\n", h + 1, versus.podium ? "podium" : versus.tiebreak ? "sudden death" : "boss",
                 r == h ? "parked" : "destroyed");
     }
 }
@@ -7461,7 +7507,7 @@ void vp_versus_last(int h, int *place, int *won)
  * (the user's: by place only, no points for kills); a tie (two still in) shares the place */
 void versus_ai_out(int k) /* (vp_AiCarDamageUpdate) computer car k out of the stage */
 {
-    if (versus.on && !versus.boss_round && k >= 0 && k < 16 && !versus.ai_out_at[k]) versus.ai_out_at[k] = vp_gv() + 1;
+    if (versus.on && !versus.boss_round && !versus.tiebreak && k >= 0 && k < 16 && !versus.ai_out_at[k]) versus.ai_out_at[k] = vp_gv() + 1;
 }
 int vp_versus_ai_n(void) /* the stage's computer cars (the contestants after the players) */
 {
@@ -7474,7 +7520,7 @@ int vp_versus_out_now(int human, int ai)
 {
     if (!versus.on) return 0;
     if (human >= 0 && human < CARS_HUMANS_MAX) return versus.out_at[human] != 0 || coop_out[human] || human_gone[human];
-    if (ai >= 0 && ai < 16) return versus.ai_out_at[ai] != 0 || (versus.boss_round && ai < vp_versus_ai_n());
+    if (ai >= 0 && ai < 16) return versus.ai_out_at[ai] != 0 || ((versus.boss_round || versus.tiebreak) && ai < vp_versus_ai_n());
     return 0;
 }
 void vp_versus_ai_last(int k, int *place, int *won)

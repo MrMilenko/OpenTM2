@@ -174,6 +174,8 @@ typedef struct {
                                         * tournament's, 3 less one a player past 2); carried from stage to stage as ever */
     int cpu_lives;                     /* a Custom Tournament: each computer car's lives, 1..TOUR_LIVES_MAX (0: 1, the
                                         * tournament's) (the user's 2026-11-27, both) */
+    int versus_no_ending;              /* a Versus Tournament: 0 (the default) the champion's ending plays for everyone after
+                                        * the final standings, 1 not (the user's 2026-12-01, Enough Boxes's idea) */
 } CustomTour;
 enum { TOUR_VERSUS_LIVES_MAX = 5, TOUR_LIVES_MAX = 9 };
 enum { TOUR_MINION = 13, TOUR_DARK_TOOTH = 14 };

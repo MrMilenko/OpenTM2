@@ -26,6 +26,7 @@ to call (hooks around a function).
 Writes C files, a dispatch table (dispatch.c) and a list of functions.
 """
 import argparse
+import hashlib
 import json
 import struct
 import sys
@@ -562,6 +563,17 @@ def main():
             "const struct { const char *name; uint32_t addr, size; } rc_port_functions[] = {"]
     img += [f'    {{"{n}", 0x{a:08X}u, {sz}u}},' for a, sz, n in sorted(pfuncs)] or ['    {"", 0, 0},']
     img += ["};", f"const unsigned rc_port_function_count = {len(pfuncs)};"]
+    # the guest memory's layout, for replays (vplus/replay.c): where every function, the moved tables and the port's
+    # sections and arrays are. Another build with the same id can take this one's state (a keyframe); a different id
+    # cannot (return addresses, pointers, tables elsewhere). Code changes that move nothing keep the id.
+    lay = [f"exe {t_addr:08X} {t_size:X}"]
+    lay += [f"f {a:08X} {funcs[a]:X}" for a in order]
+    lay += [f"m {r0:08X} {r1:08X} {c0:08X}" for r0, r1, c0 in amap]
+    lay += [f"s {a:08X} {n:X} {1 if d else 0}" for a, n, d in port_secs]
+    lay += [f"p {n} {a:08X}" for n, a in sorted(psyms.items())]
+    if args.port_json:
+        lay += [f"a {x['name']} {x.get('address', '')} {x.get('size', '')}" for x in sorted(pj.get("port_arrays", []), key=lambda x: x["name"])]
+    img.append(f'const char rc_layout_id[] = "{hashlib.sha1(chr(10).join(lay).encode()).hexdigest()[:12]}";')
     img += ["const struct { uint32_t addr, size; } rc_rb_ptrs[] = {"]
     img += [f"    {{0x{a:08X}u, 0x{n:X}u}}," for a, n in rb_ptrs] or ["    {0, 0},"]
     img += ["};", f"const unsigned rc_rb_ptrs_count = {len(rb_ptrs)};"]

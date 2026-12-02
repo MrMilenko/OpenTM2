@@ -97,6 +97,10 @@ void hle_moviecdPlayMovie(CPU *c)
         return;
     }
     uint32_t sectors = (size + 2047) / 2048;
+    if (strstr(name, "SLOGO") && skip_cb == GA(0x8012B82Cu)) /* the SingleTrac logo before the title: skipped by X or
+        * Start from its first frame (the game's own check waits 35 frames first, so players pressed again and again:
+        * KinggzZ's 2026-12-01), the title movie's check (movieSkipCheck); the endings keep their wait */
+        skip_cb = GA(0x8012D024u);
     void ui_movie_start(void); /* ui/options.c: a port page's held picture let go (the movie is the picture now) */
     ui_movie_start();
     if (M.trace) fprintf(stderr, "movie %s: %u sectors, to frame %u%s\n", name, sectors, end_frame, loop ? ", looping" : "");

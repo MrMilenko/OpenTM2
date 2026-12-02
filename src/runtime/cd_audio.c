@@ -68,7 +68,7 @@ static void restart_output(void)
  * generation); a stop while pending keeps it, stopped, for the resume. */
 typedef struct PlayJob {
     int slot, track;
-    uint32_t lba;
+    uint32_t lba, disc_lba; /* (the game's place; the disc's: another arena's track for a mod arena) */
     int gen;
     short *pcm;
     size_t frames;
@@ -78,6 +78,10 @@ static SDL_Mutex *job_mutex;    /* ready */
 static PlayJob *ready;          /* a finished start of the current generation */
 static SDL_AtomicInt play_gen;
 static struct { int active, slot, stopped; uint32_t lba; } pend; /* game thread */
+/* A mod arena's music is another arena's track (music_remap): the disc plays that track's sectors, the game is told its
+ * own track's (else it saw its track's place elsewhere and started it again and again: a random custom song changed
+ * every second, Darkside's 2026-12-01). The disc's place less the game's; 0 none */
+static int32_t disc_shift;
 
 static void make_mutexes(void)
 {
@@ -161,7 +165,8 @@ static void play_vblank(void)
             install_custom(j->pcm, j->frames, j->slot, j->lba, !pend.stopped);
             j->pcm = NULL;
         } else if (!pend.stopped) {
-            play_disc(j->track, j->lba); /* the file could not be loaded: the disc track plays */
+            play_disc(j->track, j->disc_lba); /* the file could not be loaded: the disc track plays */
+            disc_shift = (int32_t)(j->disc_lba - j->lba);
         }
     }
     free(j->pcm);
@@ -192,7 +197,9 @@ void cd_audio_play(uint32_t lba)
     /* Custom music (music.c). The game starts a track from its first whole
      * second; a later position is a resume after the pause menu, which
      * continues the file where it stopped. */
-    t = music_remap(t, &lba); /* (a mod arena: another arena's track) */
+    uint32_t disc_lba = lba;
+    t = music_remap(t, &disc_lba); /* (a mod arena: another arena's track; the game's place stays lba) */
+    disc_shift = 0;
     int slot = music_slot(t);
     if (getenv("TM2PC_MUSIC_DEBUG")) /* tests: each music start, its disc track and custom slot */
         fprintf(stderr, "music: disc track %d from sector %u, custom slot %d (old: playing %d custom %d slot %d held %d muted %d pend %d, vblank %llu)\n", t + 1, lba, slot,
@@ -230,6 +237,7 @@ void cd_audio_play(uint32_t lba)
             j->slot = slot;
             j->track = t;
             j->lba = lba;
+            j->disc_lba = disc_lba;
             j->gen = SDL_GetAtomicInt(&play_gen);
             pend.active = 1;
             pend.slot = slot;
@@ -251,7 +259,8 @@ void cd_audio_play(uint32_t lba)
         }
         /* the file could not be loaded: the disc track plays */
     }
-    play_disc(t, lba);
+    play_disc(t, disc_lba);
+    disc_shift = (int32_t)(disc_lba - lba);
 }
 
 /* A custom music slot played by itself (no disc track: the Versus podium's song), looping. 0: it could not be loaded. */
@@ -315,6 +324,7 @@ uint32_t cd_audio_position(void)
         return pend.lba;
     Psyz_AudioLock();
     uint32_t pos = cda.buf_frames ? cda.pos - 1 : cda.pos;
+    if (!cda.custom) pos = (uint32_t)((int32_t)pos - disc_shift); /* (the game's own track's place) */
     if (cda.custom) { /* inside the track's range, so the game does not restart it */
         size_t s = cda.pcm_pos / 588;
         pos = cda.custom_start + (uint32_t)(s < 75 ? s : 75);

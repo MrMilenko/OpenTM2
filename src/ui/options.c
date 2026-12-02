@@ -990,7 +990,7 @@ static void set_analog_steer(int p, int v) { bind_set_analog_steer(p, v); change
 static int get_analog_throttle(int p) { return bind_analog_throttle(p); }
 static void set_analog_throttle(int p, int v) { bind_set_analog_throttle(p, v); changed |= SAVE_CONTROLS; }
 static void set_jump_combo(int p, int v) { bind_set_jump_combo(p, v); changed |= SAVE_CONTROLS; rebuild_page = 1; } /* (its safety row) */
-static const char *const jump_safety_values[] = {"OFF", "50 MS", "100 MS", "150 MS"};
+static const char *const jump_safety_values[] = {"OFF", "50 MS", "100 MS", "150 MS", "200 MS", "250 MS"};
 static int get_jump_safety(int p) { return bind_jump_safety(p); }
 static void set_jump_safety(int p, int v) { bind_set_jump_safety(p, v); changed |= SAVE_CONTROLS; }
 static int get_easy_energy(int p) { return bind_easy_energy(p); }
@@ -2463,6 +2463,7 @@ static int get_tour(int a)
     int s = a >> 2;
     switch (a & 3) {
     case 0: return s == 0 ? t->stages > TOUR_STAGES_MIN : s == 1 ? t->difficulty : s == 2 ? t->versus_lives
+                   : s == 6 ? !t->versus_no_ending
                    : s == 4 ? t->player_lives : s == 5 ? (t->cpu_lives > 0 ? t->cpu_lives - 1 : 0) : t->bosses_regular;
     case 1: return arena_list_index(t->stage[s].arena);
     case 2: return t->stage[s].enemies > 9 ? 9 : t->stage[s].enemies;
@@ -2480,6 +2481,7 @@ static void set_tour(int a, int v)
         else if (s == 2) t->versus_lives = v;
         else if (s == 4) t->player_lives = v;
         else if (s == 5) t->cpu_lives = v + 1;
+        else if (s == 6) t->versus_no_ending = !v;
         else t->bosses_regular = v;
         break;
     case 1: t->stage[s].arena = arena_list_value(v); break;
@@ -2521,6 +2523,8 @@ static void add_tour_rows(void)
         add_choice("Lives", "Each player's lives in a stage. The boss rounds: one life.", get_tour, /* (after the computer
                    * cars' rows, the user's 2026-11-17) */
                    set_tour, 2 << 2, lives_values, TOUR_VERSUS_LIVES_MAX + 1)->small = 1;
+        add_choice("Winner's ending", "On: after the final standings, everyone watches the champion's car's ending "
+                   "together (nothing is unlocked).", get_tour, set_tour, 6 << 2, onoff_values, 2)->small = 1;
     } else {
         static const char *const player_lives_values[TOUR_LIVES_MAX + 1] = {"AS THE TOURNAMENT'S", "1", "2", "3", "4", "5",
                                                                             "6", "7", "8", "9"};
@@ -5019,11 +5023,12 @@ static void build(PageId page)
             snprintf(rp_desc[i], sizeof rp_desc[i], "%s%s%s, %d battle%s%s%s. %s, version %s%s",
                      ri->type[0] ? ri->type : "A match", ri->online ? " online" : "", "", ri->battles, ri->battles == 1 ? "" : "s",
                      ri->result[0] ? ": " : "", ri->result, ri->date, ri->version,
-                     ri->same_version ? "." : ": watch it with that version (GitHub's releases).");
+                     ri->same_version ? "." : ri->same_layout ? ": this version may play it differently."
+                     : ": watch it with that version (GitHub's releases).");
             add_page(rp_label[i], PAGE_REPLAY, rp_desc[i]);
             rows[row_count - 1].arg = i;
             rows[row_count - 1].text = rp_text[i];
-            if (!ri->same_version) rows[row_count - 1].custom = 1; /* (its name dimmed blue: another version's) */
+            if (!ri->same_layout) rows[row_count - 1].custom = 1; /* (its name dimmed blue: another version's, not playable here) */
         }
         break;
     }
@@ -5035,9 +5040,11 @@ static void build(PageId page)
             snprintf(rp_watch_desc, sizeof rp_watch_desc, "To watch it, add the mod %s to your mods folder (the version it "
                      "was recorded with).", ri->missing);
         else snprintf(rp_watch_desc, sizeof rp_watch_desc, ri->same_version ? "Play it again from its start (beta)."
-                 : "Recorded with %s: a replay plays only with the version that made it. Get %s from GitHub's releases.",
+                 : ri->same_layout ? "Recorded with %s: this version may play it differently from how it went. For the "
+                                     "exact match, get %s from GitHub's releases."
+                 : "Recorded with %s, which this version can't play. Get %s from GitHub's releases to watch it.",
                  ri->version, ri->version);
-        add_page("Watch", ri->same_version && !ri->missing[0] ? PAGE_ACTION : PAGE_NONE, rp_watch_desc);
+        add_page("Watch", ri->same_layout && !ri->missing[0] ? PAGE_ACTION : PAGE_NONE, rp_watch_desc);
         rows[row_count - 1].act = ACT_RP_WATCH;
         if (ri->battles > 1) { /* a tournament, a Survival run or a playlist: watched from a later battle too */
             static char from_text[REPLAY_INFO_BATTLES][48];
@@ -5776,7 +5783,7 @@ static void build(PageId page)
         { /* (right under the jump, grayed while it is off: it is its safety) */
             Row *js = add_choice("Jump-Weapon Switch Safety", "Holding or pressing L1 or R1 alone waits this long before switching weapons. "
                                  "If the other is pressed in time, you jump instead.", get_jump_safety,
-                                 set_jump_safety, p, jump_safety_values, 4);
+                                 set_jump_safety, p, jump_safety_values, 6);
             js->small = 1;
             js->locked = !bind_jump_combo(p);
         }
@@ -11808,7 +11815,9 @@ static uint32_t tour_next_stage(void)
     if (!level) level = arena_level(arena_random());
     int humans = play_players > 2 ? play_players : mem_r8(&M.cpu, S + 4) < 1 ? 1 : mem_r8(&M.cpu, S + 4);
     int n = tour_match.opponents < opponents_playable() ? tour_match.opponents : opponents_playable();
-    if (trun.versus && vp_versus_boss_driver() >= 0) n = 0; /* (a Versus Tournament's boss round: the two only) */
+    int vp_versus_tiebreak_on(void); /* vplus/fixes.c */
+    if (trun.versus && (vp_versus_boss_driver() >= 0 || vp_versus_tiebreak_on())) n = 0; /* (a Versus Tournament's boss
+                                                                     * round: the two only; the sudden death: the tied only) */
     if (trun.versus && versus_podium == 2) n = podium_ai_n;
     int m = cars_arena_room(level) - humans;
     guest_call(GA(0x80137814u), S, (uint32_t)level, 0, 0);
@@ -11986,6 +11995,43 @@ static int versus_leader(int humans) /* the most points (a tie: the better place
 }
 static void versus_boss_intro(int w, int b, int boss_car); /* (below, with the results) */
 int vp_versus_ai_n(void);
+/* The sudden death (the user's 2026-12-01: two players ended on 81 points, the board's order picked one): after the last
+ * stage (and its boss round), the players still in the server tied for the most points, no computer car above them, play
+ * it on the last stage's arena: only they drive (one life each, no computer cars, the others parked watching, as a boss
+ * round's), the last one in +1 and the tournament; out together, it is played again. 1: it is next */
+static int versus_sudden_death(int humans, int again)
+{
+    int vp_human_left_match(int h), vp_spectator(int h), vp_versus_ai_points(int k);
+    void vp_versus_tiebreak(unsigned mask);
+    int top = -1, n = 0;
+    unsigned mask = 0;
+    static int test_tied; /* (once: the sudden death's winner then ahead) */
+    if (!again && !test_tied && getenv("TM2PC_TEST_VERSUS_TIE")) { /* tests (every machine): every player on the leader's points */
+        test_tied = 1;
+        void vp_versus_points_set(int h, int v); /* vplus/fixes.c */
+        int most = 0;
+        for (int h = 0; h < humans && h < 16; h++) if (vp_versus_points(h) > most) most = vp_versus_points(h);
+        for (int h = 0; h < humans && h < 16; h++) vp_versus_points_set(h, most);
+    }
+    for (int h = 0; h < humans && h < 16; h++) {
+        if (vp_human_left_match(h) || vp_spectator(h)) continue;
+        int pts = vp_versus_points(h);
+        if (pts > top) top = pts, mask = 1u << h, n = 1;
+        else if (pts == top) mask |= 1u << h, n++;
+    }
+    if (n < 2) return 0;
+    int na = vp_versus_ai_n() > versus_cpu_n ? vp_versus_ai_n() : versus_cpu_n;
+    for (int k = 0; k < na && k < 16; k++) if (vp_versus_ai_points(k) > top) return 0; /* (a computer car ahead: its) */
+    vp_versus_tiebreak(mask);
+    if (again) snprintf(results_title_tour, sizeof results_title_tour, "NO ONE LEFT: SUDDEN DEATH AGAIN!");
+    else snprintf(results_title_tour, sizeof results_title_tour, "TIED AT %d POINTS: SUDDEN DEATH!", top);
+    upper(results_title_tour);
+    battle_results(3, 3);
+    fprintf(stderr, "versus tournament: SUDDEN DEATH (players %x, %d points%s)\n", mask, top, again ? ", again" : "");
+    trun.next = TOUR_NEXT_STAGE; /* (the same stage: its arena again, the tied players only) */
+    results_title_tour[0] = 0;
+    return 1;
+}
 static void versus_stage_end(void)
 {
     int humans = (int)mem_r32(&M.cpu, GA(0x80181014u));
@@ -12002,7 +12048,14 @@ static void versus_stage_end(void)
     }
     int last = trun.stage + 1 >= trun.n;
     const TourStage *ts = &battle_tour()->stage[trun.stage % TOUR_STAGES_MAX];
-    if (vp_versus_boss_driver() >= 0) { /* the boss round played: +3 for its winner, +10 for the boss */
+    int vp_versus_tiebreak_on(void), vp_versus_tiebreak_result(void); /* vplus/fixes.c */
+    int sudden = vp_versus_tiebreak_on(), sudden_win = -2;
+    if (sudden) { /* the sudden death played: its winner +1 and the tournament (no one: again, below) */
+        sudden_win = vp_versus_tiebreak_result();
+        const char *wn = sudden_win >= 0 ? match_human_name(sudden_win) : NULL;
+        if (sudden_win >= 0) snprintf(results_title_tour, sizeof results_title_tour, "%s WINS THE SUDDEN DEATH!", wn ? wn : "PLAYER");
+        fprintf(stderr, "versus tournament: the sudden death won by player %d\n", sudden_win + 1);
+    } else if (vp_versus_boss_driver() >= 0) { /* the boss round played: +3 for its winner, +10 for the boss */
         int vp_versus_duel(int *w, int *b); /* vplus/fixes.c */
         vp_versus_duel(&stats_duel_w, &stats_duel_b); /* (its report: below, at the results) */
         int boss_by = vp_versus_boss_driver(), r = vp_versus_boss_result(), won_by = -1; /* (the driver: before the result
@@ -12029,8 +12082,9 @@ static void versus_stage_end(void)
             int w = 0, low = 0x7FFFFFFF, n = 0, pick[16], lows = 0;
             int vp_human_left_match(int h); /* vplus/fixes.c: a player who left (online): never the boss */
             for (int h = 0; h < humans; h++) { int place, won; vp_versus_last(h, &place, &won); (void)won; if (place == 1) { w = h; break; } }
-            /* who can drive the boss (the user's, 2026-11-11): the bottom 4 in points, the stage's winner never (then the
-             * bottom 5 less the winner); more than 4 tied for last: all of them. The wheel shows only these */
+            /* who can drive the boss: the bottom quarter of the players in points (the user's 2026-12-01; it was the bottom
+             * 4 from 2026-11-11), rounded (4 players: the last one; 6 or 8: 2; 16: 4), at least 1, the stage's winner
+             * never; more tied for last than that: all of them. The wheel shows only these */
             int vp_versus_joined(int h); /* vplus/fixes.c: the stage a player joined at (0: from the start) */
             for (int h = 0; h < humans; h++) /* (one who joined this stage: a full stage played first, the user's) */
                 if (h != w && !vp_human_left_match(h) && vp_versus_joined(h) <= trun.stage) pick[n++] = h;
@@ -12040,7 +12094,8 @@ static void versus_stage_end(void)
                 }
             if (n) low = vp_versus_points(pick[0]);
             for (int i = 0; i < n; i++) lows += vp_versus_points(pick[i]) == low;
-            if (n > 4) n = lows > 4 ? lows : 4;
+            int quarter = (humans + 2) / 4 < 1 ? 1 : (humans + 2) / 4;
+            if (n > quarter) n = lows > quarter ? lows : quarter;
             if (!n) goto no_boss_round; /* (no one left to drive the boss: a stage as any other) */
             versus_wheel_n = n;
             memcpy(versus_wheel, pick, sizeof(int) * (size_t)n);
@@ -12065,6 +12120,8 @@ static void versus_stage_end(void)
         if (last) snprintf(results_title_tour, sizeof results_title_tour, "%s WINS THE TOURNAMENT!", who ? who : "PLAYER");
         else snprintf(results_title_tour, sizeof results_title_tour, "STAGE %d OF %d", trun.stage + 1, trun.n);
     }
+    if (last && versus_sudden_death(humans, sudden && sudden_win < 0)) return; /* (tied for the most points: the sudden death next) */
+    if (sudden && sudden_win >= 0) { const char *lw = match_human_name(sudden_win); snprintf(results_title_tour, sizeof results_title_tour, "%s WINS THE TOURNAMENT!", lw ? lw : "PLAYER"); }
     upper(results_title_tour);
     versus_champion = last ? versus_leader(humans) : -1; /* (the final: the champion's card, the celebration) */
     versus_champion_ai = -1;
@@ -12427,6 +12484,24 @@ static void versus_podium_show(void)
     battle_results(3, 3);
     void cd_audio_fade_stop(void); /* runtime/cd_audio.c */
     if (own_song) { cd_audio_fade_stop(); menu_loop_start(); } /* (its own song over with the standings: the menus' music on) */
+    if (!battle_tour()->versus_no_ending && (versus_final_champ >= 0 || versus_final_champ_ai >= 0)) {
+        /* the champion's ending, every machine at once after the same standings (the user's 2026-12-01, Enough Boxes's
+         * idea; the host's Winner's ending, on by default): their car's (a skin's: its car's; a mod character's: its own
+         * page), nothing unlocked; each one's own skip (X or Start) */
+        int car = versus_final_champ >= 0 ? (versus_final_champ < 16 ? trun.car[versus_final_champ] : -1)
+                : versus_final_champ_ai < versus_cpu_n ? versus_cpu[versus_final_champ_ai] : -1;
+        fprintf(stderr, "versus tournament: the winner's ending (car %d)\n", car);
+        if (car >= 0x20) {
+            char video[700];
+            int mod_car_picture(int number, const char *file, char *path, int size);
+            int has_video = mod_car_picture(car, "ending.mpg", video, sizeof video);
+            if (has_video) movie_begin();
+            ui_mod_ending(car);
+            if (has_video) movie_end();
+        } else if (car >= 0) {
+            play_movie(car);
+        }
+    }
     versus_podium = 0;
     versus_champion = versus_champion_ai = -1;
     fprintf(stderr, "versus tournament: %s\n", results_title_tour);
@@ -12988,6 +13063,14 @@ void ui_TitleScreen(CPU *c)
         if (to) {
             int replay_battle_live(void);
             play_players = rp;
+            int replay_online(void); /* vplus/replay.c */
+            if (replay_online()) { /* an online match's: every player another PC's, as a spectator's (one view, no pad
+                                    * of the viewer's driving a car; Joodeh's 2026-12-01: four views and his pad on
+                                    * Roadkill) */
+                int8_t none[16];
+                memset(none, -1, sizeof none);
+                humans_set_map(rp, none);
+            }
             battle_live = replay_battle_live(); /* (a tournament's level: the port's Challenge Match rules off, as it ran) */
             battle_new_match = 1;
             menu_loop_stop_all(0);
@@ -13519,6 +13602,14 @@ void F_801291CC_orig(CPU *c);
 void ui_ScreenWait(CPU *c)
 {
     uint32_t ra = c->r[31];
+    if (!carsel_active && c->r[4] == 0 && c->r[5] == 120) { /* the cards before the title (Sony's two, DEVELOPED BY: the
+        * game's main, its only 2-second waits): a press shows the next one, not every one skipped at once (each press
+        * one step, the SingleTrac logo and the title movie too: the user's 2026-12-01, KinggzZ's) */
+        F_801291CC_orig(c);
+        if (c->r[2]) fprintf(stderr, "intro: a card skipped\n");
+        c->r[2] = 0;
+        return;
+    }
     if (!carsel_active || ra < CAR_SELECT_START || ra >= CAR_SELECT_END) {
         F_801291CC_orig(c);
         return;
@@ -15851,10 +15942,11 @@ static void duel_draw(int mode)
 void F_801290CC_orig(CPU *c);
 void ui_PadWait(CPU *c) /* padWaitConfirmOrTimeout(min, max) */
 {
-    if (carsel_in && !msg_on && c->r[4] == 30 && c->r[5] == 30) { /* car select, after a pick: the chosen face held 2.5 seconds
+    if (carsel_in && !msg_on && c->r[4] == 30 && c->r[5] == 30) { /* car select, after a pick: the chosen face held 1.5 seconds
         * (the game's own wait is half a second; on a PlayStation the globe's load from the disc kept the face up 3.1 s
-        * more, measured in DuckStation; loaded at once, the face flashed by: SG's 2026-11-30; 2.5 s, the user's) */
-        c->r[4] = c->r[5] = 150;
+        * more, measured in DuckStation; loaded at once, the face flashed by: SG's 2026-11-30; 2.5 s, the user's; 1.5 s
+        * from 2026-12-01: players found 2.5 too long) */
+        c->r[4] = c->r[5] = 90;
         F_801290CC_orig(c);
         return;
     }
@@ -16839,6 +16931,8 @@ static int match_human_picture(int h)
 }
 static const char *match_human_name(int h)
 {
+    const char *replay_human_name(int h); /* vplus/replay.c: a replay's, as recorded (not this PC's profiles) */
+    if (replay_human_name(h)) return replay_human_name(h);
     Lobby *l = netplay_lobby();
     if (netplay_human_name(h)) return netplay_human_name(h); /* (a player who left since: still theirs) */
     if (l && netplay_in_match()) {
@@ -17415,6 +17509,8 @@ static void pm_input(void)
             naming.text[0] = 0;
             tc_on = 1, pm_open = 0, np_on = 0;
             pm_prev[0] = 0xFFFF; /* (its press not seen as the keyboard's) */
+            int input_new_key(void); /* runtime/input.c */
+            input_new_key(); /* (the keys held now seen: the T that opened it not typed into it, Slick!'s 2026-12-01) */
             menu_sound(0);
         }
         tc_was = held;
@@ -19220,6 +19316,10 @@ void F_8012A910_orig(CPU *c);
 static void tournament_lineup(void)
 {
     battle_overlay_off();
+    int replay_online(void); /* vplus/replay.c */
+    if (replay_online()) return; /* (an online match's replay: its players' cars and the round's players come with the
+                                  * battle's keyframe, after this: all Hammerheads, every player of the server in a boss
+                                  * round; Joodeh's 2026-12-01) */
     const uint32_t set = GA(0x8016475Cu); /* the session settings */
     int four_computer_cars(void); /* vplus/four.c: the computer cars (a 3-4 player tournament's count has players 3-4 in it) */
     int level = mem_r8(&M.cpu, set + 24), humans = mem_r8(&M.cpu, set + 4), opps = four_computer_cars();
@@ -19227,7 +19327,8 @@ static void tournament_lineup(void)
     LineupCard cards[16];
     int n = 0;
     int vp_versus_duelist(int h); /* vplus/fixes.c: a Versus boss round's two */
-    int duel = trun.versus && vp_versus_boss_driver() >= 0;
+    int vp_versus_tiebreak_on(void); /* vplus/fixes.c: the sudden death's players only, as a boss round's */
+    int duel = trun.versus && (vp_versus_boss_driver() >= 0 || vp_versus_tiebreak_on());
     for (int i = 0; i < humans && i < 16 && n < 16 && battle_live && (!trun.on || trun.versus); i++, n++) { /* (a Challenge
                                        * Match's players, a Versus Tournament's; a tournament's line-up the opponents only, as the game's) */
         if (duel && !vp_versus_duelist(i)) { n--; continue; } /* (a boss round: its two only, the user's 2026-11-11) */

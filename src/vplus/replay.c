@@ -139,13 +139,40 @@ static void put_frame(uint64_t frame)
     if (++R.blk_frames >= BLOCK) flush_block(); /* (a keyframe still packing: they wait) */
 }
 
+/* The layout a keyframe needs (another version can play a replay only at the same one; the user's 2026-12-01: a newer
+ * version may play it, warned it can differ): where the game's code and data are (rc_layout_id, the recompiler's) and
+ * the shape of the port's own part of the state */
+extern const char rc_layout_id[];
+uint32_t killcam_state_layout(void); /* vplus/killcam.c */
+const char *replay_layout(void)
+{
+    static char s[40];
+    if (!s[0]) {
+        snprintf(s, sizeof s, "%s-%08x", rc_layout_id, killcam_state_layout());
+        fprintf(stderr, "replay: this version's layout %s\n", s);
+    }
+    return s;
+}
+#define REPLAY_LAYOUT_V114 "08bc7063a0bb-8a1f0ac7" /* (the v1.1.4 release's: its build logged it, and its replays play here frame for frame) */
+/* the versions from before the layout was written in a replay (v1.1.4): theirs, as their builds had it */
+static const struct { const char *version, *layout; } known_layouts[] = {
+    {"v1.1.4", REPLAY_LAYOUT_V114},
+};
+static const char *layout_of_version(const char *version)
+{
+    for (size_t i = 0; i < sizeof known_layouts / sizeof known_layouts[0]; i++)
+        if (!strcmp(known_layouts[i].version, version)) return known_layouts[i].layout;
+    return "";
+}
+
 static void header(void)
 {
     char t[8192], *w = t, *end = t + sizeof t;
     time_t now = time(NULL);
     struct tm tm = *localtime(&now);
-    w += snprintf(w, (size_t)(end - w), "format = 1\nversion = %s\ndate = %04d-%02d-%02d %02d:%02d\nonline = %d\n",
-                  update_current(), tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, netplay_in_match());
+    w += snprintf(w, (size_t)(end - w), "format = 1\nversion = %s\nlayout = %s\ndate = %04d-%02d-%02d %02d:%02d\nonline = %d\n",
+                  update_current(), replay_layout(), tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min,
+                  netplay_in_match());
     for (int i = 0; i < VP_COUNT && w < end - 64; i++) w += snprintf(w, (size_t)(end - w), "vp %s = %d\n", vp_changes[i].key, vp_value((VpChangeId)i));
     /* the mods: the mod cars in their table's order (the cars' numbers in the keyframe are 0x20 + their place), then the
      * other mods on (arenas); playback puts this list in force as a server's (mods_online_set) */
@@ -229,6 +256,12 @@ static void keyframe(uint64_t frame)
     KT.n = net_state_raw(&KT.raw);
     if (!KT.n) { fprintf(stderr, "replay: no keyframe at frame %llu\n", (unsigned long long)frame); return; }
     flush_block();
+    { /* the arena the keyframe has (a battle joined while it was on: the host's, not the one this PC loaded first, which
+       * its 'B' chunk names; Joodeh's 2026-12-01: "1 OF 34: LOS ANGELES" played Cyburbia) */
+        char a[32];
+        snprintf(a, sizeof a, "arena = %d\n", mem_r8(&M.cpu, GA(0x8016475Cu) + 24));
+        chunk_text('A', a);
+    }
     KT.frame = (uint32_t)frame;
     KT.t0 = t0;
     KT.zn = 0;
@@ -289,7 +322,7 @@ void replay_battle_frame(uint64_t frame)
         if (!R.f) return;
         if (frame == 0) { /* a battle's start */
             flush_block();
-            char b[320];
+            char b[1200];
             int ui_play_players(void);
             int ui_replay_survival(void); /* ui/options.c */
             int ui_battle_live(void);
@@ -299,6 +332,17 @@ void replay_battle_frame(uint64_t frame)
             int music_mod_level(void); /* music/music.c */
             if (mod_arena_on()) /* (a mod arena: which one, the level number the same for all of them; its music) */
                 snprintf(b + strlen(b), sizeof b - strlen(b), "mod arena = %s\nmod music = %d\n", mod_arena_uid(), music_mod_level());
+            { /* each player's name as the feed and the markers show it (online: each one's own; the viewer's PC has other
+               * profiles: Joodeh's 2026-12-01, his name on another player's car) */
+                void vp_human_name_upper(int h, char *out, size_t n); /* vplus/fixes.c */
+                int humans = (int)mem_r32(&M.cpu, GA(0x80181014u));
+                for (int h = 0; h < humans && h < 16; h++) {
+                    char nm[32];
+                    vp_human_name_upper(h, nm, sizeof nm);
+                    for (char *q = nm; *q; q++) if (*q == '\n' || *q == '\r') *q = ' ';
+                    snprintf(b + strlen(b), sizeof b - strlen(b), "name %d = %s\n", h, nm);
+                }
+            }
             chunk_text('B', b);
             chunk('M', battle_match(), sizeof(MatchSetup)); /* (the match's rules and game type, as the port ran it: online, the host's) */
             chunk('T', battle_match_type(), sizeof(GameType));
@@ -376,6 +420,7 @@ typedef struct {
     int arena_music;      /* its music (another arena's track, 1..8; 0 its own or at random) */
     struct { uint8_t *key; size_t n; uint64_t frame; } rk[16]; /* later keyframes (resyncs): each put in place at its frame */
     int nrk, rk_next;
+    char names[16][32];   /* each player's name as recorded ("": none in the file, v1.1.4's) */
 } PBattle;
 enum { PB_MAX = 96 };
 static struct {
@@ -401,6 +446,12 @@ static int launch_at; /* the battle replay_launch sets up (0, or the next after 
 static int start_at;  /* the battle the viewer chose to start from (Options > Replays' Start from): RESTART's */
 #define CB (&P.b[P.cur < 0 ? 0 : P.cur])
 int replay_online(void) { return P.on && P.online; }
+const char *replay_human_name(int h) /* player h's name as recorded while a replay plays (NULL: none recorded) */
+{
+    if (!P.on || h < 0 || h >= 16 || !P.nb) return NULL;
+    const PBattle *b = &P.b[P.cur >= 0 ? P.cur : P.first_battle < P.nb ? P.first_battle : 0];
+    return b->names[h][0] ? b->names[h] : NULL;
+}
 static void play_header(const char *t, size_t n)
 {
     char line[256];
@@ -469,10 +520,15 @@ static int play_load(const char *path)
             if (P.nb >= PB_MAX) break;
             bt = &P.b[P.nb++];
             frames_seen = 0;
-            char t[256];
+            char t[1300];
             size_t k = n < sizeof t - 1 ? n : sizeof t - 1;
             memcpy(t, b, k);
             t[k] = 0;
+            for (const char *q = strstr(t, "name "); q; q = strstr(q + 5, "name ")) {
+                int h;
+                char nm[32];
+                if (sscanf(q, "name %d = %31[^\n]", &h, nm) == 2 && h >= 0 && h < 16) snprintf(bt->names[h], sizeof bt->names[h], "%s", nm);
+            }
             const char *ph = strstr(t, "players here = "), *sv = strstr(t, "survival = "), *lv = strstr(t, "live = ");
             bt->live = lv ? atoi(lv + 7) : 1;
             bt->players = ph ? atoi(ph + 15) : 1;
@@ -573,16 +629,23 @@ static void play_frame(uint64_t frame)
         void killcam_state_replaced(void); /* vplus/killcam.c */
         if (net_state_whole_load(CB->rk[k].key, CB->rk[k].n)) {
             killcam_state_replaced();
+            if (P.online) { void four_one_view_again(void); four_one_view_again(); }
             fprintf(stderr, "replay: battle %d's resync at frame %llu in place\n", P.cur + 1, (unsigned long long)CB->rk[k].frame);
         }
         return;
     }
-    if (!P.key_in) { /* the battle's keyframe at its frame (1: the battle's start; online, the host's state's) */
-        if (frame < CB->key_frame) return;
+    if (!P.key_in) { /* the battle's keyframe at its first frame (it has its own frame: a battle joined while it was on, its
+                      * keyframe the host's state's, later; until then the battle this PC loaded ran, its players still
+                      * and the viewer's pad on one of them: Joodeh's 2026-12-01) */
+        if (frame < 1) return;
         P.key_in = 1;
         if (!net_state_whole_load(CB->key, CB->key_n)) { fprintf(stderr, "replay: the keyframe did not load\n"); play_quit("no keyframe"); return; }
         void killcam_state_replaced(void); /* vplus/killcam.c: the snapshots from the keyframe on */
         killcam_state_replaced();
+        if (P.online) { /* (its PC's views came with it: one view here, the viewer's, as a spectator's) */
+            void four_one_view_again(void); /* vplus/four.c */
+            four_one_view_again();
+        }
         fprintf(stderr, "replay: battle %d of %d, from frame %llu%s\n", P.cur + 1, P.nb, (unsigned long long)CB->key_frame,
                 P.online ? " (an online match's)" : "");
         return;
@@ -627,12 +690,17 @@ static void play_frame(uint64_t frame)
 /* killcam_input's: a frame's input while a replay plays (the recorded one; Start the viewer's own) */
 uint32_t replay_input(int kind, int player, uint32_t live)
 {
-    if (!P.on || !P.started || !P.key_in || player < 0 || player > 15 || kind < 0 || kind > 3) return live;
+    if (!P.on || player < 0 || player > 15 || kind < 0 || kind > 3) return live;
+    /* nothing recorded for it (before the battle's keyframe, past the recording's end, a player whose input the frame
+     * did not read): no one's, never the viewer's pad (Joodeh's 2026-12-01: his pad drove Roadkill while the others
+     * stood still); the idle input online's (netplay_input) */
+    const uint32_t idle = kind == 0 ? 0xFFFFu : kind == 1 || kind == 3 ? 4096u : 0u;
+    if (!P.started || !P.key_in) return idle;
     int killcam_battle_frame(void);
     uint64_t f = (uint64_t)killcam_battle_frame();
-    if (f < CB->first || f >= CB->first + CB->n) return live;
+    if (f < CB->first || f >= CB->first + CB->n) return idle;
     const PFrame *pf = &CB->fr[f - CB->first];
-    uint32_t v = (pf->mask >> (4 * player + kind) & 1) ? pf->v[4 * player + kind] : live;
+    uint32_t v = (pf->mask >> (4 * player + kind) & 1) ? pf->v[4 * player + kind] : idle;
     if (kind == 0) v |= 0x0008u; /* (Start never the game's: the viewer's opens the pause between the game's own steps,
                                   * replay_pause_take; seen by the game, a pause made its frame unlike the recording's) */
     return v;
@@ -706,7 +774,9 @@ uint32_t replay_launch(int *players)
     P.cur = -1;
     P.started = 0;
     launch_at = 0;
-    *players = bt->players < 1 ? 1 : bt->players > 4 ? 4 : bt->players;
+    /* (online: "players here" is the match's players, every PC's, up to 16; offline the PC's, up to 4) */
+    int most = P.online ? 16 : 4;
+    *players = bt->players < 1 ? 1 : bt->players > most ? most : bt->players;
     fprintf(stderr, "replay: battle %d set up (arena %d, %d player%s here, %s)\n", P.first_battle + 1, mem_r8(&M.cpu, GA(0x8016475Cu) + 24), *players,
             *players == 1 ? "" : "s", bt->type.name);
     return GA(0x801334E8u); /* (screenWorldGlobe) */
@@ -722,6 +792,7 @@ void replay_stop(void)
     void ui_replay_survival_set(int v);
     ui_replay_survival_set(0);
     mods_online_set(NULL, NULL, 0); /* (the player's own mods again) */
+    if (P.online) { void humans_set_map(int n, const int8_t *slots); humans_set_map(0, NULL); } /* (every human local again) */
     P.on = 0;
     int replay_pending(void);
     if (replay_pending()) play_free(); /* (RESTART or the next battle: the file read again at the title) */
@@ -755,7 +826,7 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
         int tag = fgetc(f);
         uint32_t n;
         if (tag == EOF || fread(&n, 4, 1, f) != 1) break;
-        if (tag == 'H' || tag == 'B' || tag == 'E' || tag == 'T') {
+        if (tag == 'H' || tag == 'B' || tag == 'E' || tag == 'T' || tag == 'A') {
             uint8_t *b = malloc(n + 1);
             if (!b || fread(b, 1, n, f) != n) { free(b); break; }
             b[n] = 0;
@@ -768,8 +839,12 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
                         snprintf(o->missing, sizeof o->missing, "%s", name[0] ? name : uid);
                 }
                 if ((v = strstr(t, "version = "))) sscanf(v + 10, "%15s", o->version);
+                if ((v = strstr(t, "layout = "))) sscanf(v + 9, "%39s", o->layout);
                 if ((v = strstr(t, "date = "))) sscanf(v + 7, "%23[^\n]", o->date);
                 if ((v = strstr(t, "online = "))) o->online = atoi(v + 9);
+            } else if (tag == 'A' && o->battles > 0 && (v = strstr(t, "arena = "))) { /* (its keyframe's: the arena it was) */
+                if (o->battles == 1) o->arena = atoi(v + 8);
+                if (o->battles <= REPLAY_INFO_BATTLES) o->arenas[o->battles - 1] = (unsigned char)atoi(v + 8);
             } else if (tag == 'B') {
                 if (!o->battles && (v = strstr(t, "arena = "))) o->arena = atoi(v + 8);
                 if (o->battles < REPLAY_INFO_BATTLES && (v = strstr(t, "arena = "))) o->arenas[o->battles] = (unsigned char)atoi(v + 8);
@@ -785,7 +860,12 @@ static int info_read(const char *dir, const char *file, ReplayInfo *o)
     fseek(f, 0, SEEK_END);
     o->bytes = ftell(f);
     fclose(f);
-    o->same_version = !strcmp(o->version, update_current());
+    static const char *as_version; /* tests: TM2PC_TEST_REPLAY_VERSION=v9.9.9, the page as another version would show it */
+    if (!as_version) as_version = getenv("TM2PC_TEST_REPLAY_VERSION") ? getenv("TM2PC_TEST_REPLAY_VERSION") : update_current();
+    o->same_version = !strcmp(o->version, as_version);
+    if (!o->layout[0]) snprintf(o->layout, sizeof o->layout, "%s", layout_of_version(o->version));
+    int layout_same = o->layout[0] && !strcmp(o->layout, replay_layout());
+    o->same_layout = o->same_version || layout_same;
     return o->battles > 0;
 }
 static int info_newest_first(const void *a, const void *b)
