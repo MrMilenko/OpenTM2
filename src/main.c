@@ -741,7 +741,7 @@ int main(int argc, char **argv)
         }
         else disc = argv[i];
     }
-    /* OpenTM2.ini and the music and profiles folders are next to the executable */
+    /* OpenTM2.ini and the music and profiles folders: next to the executable (Windows; elsewhere see below) */
     char base[1024] = "", path[1100], disc_full[1024];
 #ifdef _WIN32
     DWORD n = GetModuleFileNameA(0, base, sizeof base);
@@ -752,6 +752,45 @@ int main(int argc, char **argv)
     static char pc_full[1024];
     if (pc_arg && *pc_arg && _fullpath(pc_full, pc_arg, sizeof pc_full))
         pc_arg = pc_full;
+#else
+    /* macOS, Linux: next to the executable when it is a portable install there (OpenTM2.ini or portable.txt beside
+     * it), else the user's data folder (~/Library/Application Support/OpenTM2, ~/.local/share/OpenTM2): an app
+     * bundle or a system install cannot be written to */
+    {
+        const char *exe_dir = SDL_GetBasePath();
+        char probe[1100];
+        int portable = 0;
+        if (exe_dir) {
+            snprintf(probe, sizeof probe, "%sOpenTM2.ini", exe_dir);
+            FILE *f = fopen(probe, "rb");
+            if (!f) {
+                snprintf(probe, sizeof probe, "%sportable.txt", exe_dir);
+                f = fopen(probe, "rb");
+            }
+            if (f) {
+                fclose(f);
+                portable = 1;
+            }
+        }
+        char *pref = portable ? NULL : SDL_GetPrefPath(NULL, "OpenTM2");
+        snprintf(base, sizeof base, "%s", pref ? pref : exe_dir ? exe_dir : "");
+        SDL_free(pref);
+    }
+    { /* (realpath allocating: its own buffer would be PATH_MAX, 4096 on Linux) */
+        static char pc_full[1024];
+        char *full = disc ? realpath(disc, NULL) : NULL;
+        if (full && strlen(full) < sizeof disc_full) {
+            strcpy(disc_full, full);
+            disc = disc_full;
+        }
+        free(full);
+        full = pc_arg && *pc_arg ? realpath(pc_arg, NULL) : NULL;
+        if (full && strlen(full) < sizeof pc_full) {
+            strcpy(pc_full, full);
+            pc_arg = pc_full;
+        }
+        free(full);
+    }
 #endif
     snprintf(path, sizeof path, "%smusic", base);
     music_set_folder(path);

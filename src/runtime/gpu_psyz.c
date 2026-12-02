@@ -169,6 +169,21 @@ static void gpu_checked(void)
                              "If that doesn't help, the graphics card is too old for OpenTM2.",
                              NULL);
     exit(1);
+#else
+    /* macOS: Metal; Linux and others: Vulkan (SDL's choice, as PSY-Z asks: MSL or SPIR-V shaders) */
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) return;
+    if (SDL_GPUSupportsShaderFormats(SDL_GPU_SHADERFORMAT_MSL | SDL_GPU_SHADERFORMAT_SPIRV, NULL)) return;
+    fprintf(stderr, "renderer: no Metal or Vulkan on this graphics card or driver (%s)\n", SDL_GetError());
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenTM2",
+#ifdef __APPLE__
+                             "This Mac's graphics don't support Metal, which OpenTM2 needs to draw the game.",
+#else
+                             "Your graphics card or its driver doesn't support Vulkan, which OpenTM2 needs to draw the "
+                             "game.\n\nInstall your distribution's Vulkan driver (Mesa's for AMD and Intel, NVIDIA's own "
+                             "for NVIDIA).",
+#endif
+                             NULL);
+    exit(1);
 #endif
 }
 

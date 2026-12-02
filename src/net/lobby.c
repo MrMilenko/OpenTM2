@@ -13,6 +13,9 @@
 #else
 #include <time.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h> /* _NSGetExecutablePath (lobby_build_id) */
+#endif
 #undef L_SET /* BSD's <unistd.h> (macOS) names lseek's SEEK_SET so; the lobby's message L_SET below */
 #endif
 
@@ -98,6 +101,9 @@ uint32_t lobby_build_id(void)
     char path[1024] = "";
 #ifdef _WIN32
     GetModuleFileNameA(NULL, path, sizeof path);
+#elif defined(__APPLE__)
+    uint32_t size = sizeof path;
+    if (_NSGetExecutablePath(path, &size) != 0) path[0] = 0;
 #else
     ssize_t n = readlink("/proc/self/exe", path, sizeof path - 1);
     if (n > 0) path[n] = 0;
