@@ -61,8 +61,10 @@ struct Lobby {
     int dirty;                                  /* (host) the lobby changed: everyone gets it */
     uint32_t sent_ms;
     uint32_t pings_ms;                          /* (host) the pings sent then (every PINGS_EVERY_MS) */
-    char banned[BANNED_MAX][48];                /* (host) addresses kicked: no rejoining */
-    int banned_n;
+    struct { char addr[48]; uint32_t machine, until; uint8_t ids[LOBBY_LOCAL_MAX][8]; int nids; } ban[BANNED_MAX];
+    int ban_n;                                  /* (host) banned: kept from the server 3 hours (its address, its machine's
+                                                 * number, its players' online ids), while this server runs (the user's
+                                                 * 2026-12-02); a kick keeps no one out */
     struct { int speaker; char text[SES_CHAT_MAX + 1]; } chat[LOBBY_CHAT_LINES];
     int chat_n, chat_total; /* (chat_total: every line ever, the kept ones its last chat_n) */
     void (*match)(void *ctx, int from, const uint8_t *data, int len, uint32_t now_ms);
@@ -144,6 +146,7 @@ static uint8_t *put_player(uint8_t *w, const LobbyPlayer *p)
     w[LOBBY_NAME + 5 + 128 + 10] = (uint8_t)((uint16_t)p->picture >> 8);
     return w + PLAYER_BYTES;
 }
+static int banned_id(const Lobby *l, const uint8_t id[8]); /* (below, with the hello) */
 static const uint8_t *get_player(const uint8_t *r, LobbyPlayer *p)
 {
     memcpy(p->name, r, LOBBY_NAME);
@@ -421,6 +424,12 @@ static void on_app(void *ctx, int from, const uint8_t *d, int len)
         if (len >= 2 + count * PLAYER_BYTES + 6) mc->spectate = r[5];
         if (len >= 2 + count * PLAYER_BYTES + 7) mc->assist = r[6];
         l->dirty = 1;
+        for (int i = 0; i < count; i++)
+            if (banned_id(l, mc->p[i].online_id)) { /* (a banned player, from another address: out again) */
+                fprintf(stderr, "lobby: machine %d has a banned player (%s): removed\n", from, mc->p[i].name);
+                ses_kick(l->ses, from, l->now);
+                break;
+            }
     } else if (l->host && d[0] == L_SET && len >= 5 && from != l->node && from < SES_MAX_NODES) {
         LobbyMachine *mc = &l->view.m[from];
         int i = d[1];
@@ -670,9 +679,21 @@ static void hello_send(Lobby *l)
     memcpy(m + 14, l->password, LOBBY_PASSWORD); /* (a private server's: the one typed) */
     send_ch(l, CH_HELLO, 0, m, (int)sizeof m);
 }
-static int banned(const Lobby *l, const char *addr)
+enum { BAN_MS = 3u * 60u * 60u * 1000u };
+static int banned(const Lobby *l, const char *addr, uint32_t machine)
 {
-    for (int i = 0; i < l->banned_n; i++) if (!strcmp(l->banned[i], addr)) return 1;
+    for (int i = 0; i < l->ban_n; i++)
+        if ((int32_t)(l->ban[i].until - l->now) > 0 && ((addr && addr[0] && !strcmp(l->ban[i].addr, addr)) || (machine && l->ban[i].machine == machine)))
+            return 1;
+    return 0;
+}
+static int banned_id(const Lobby *l, const uint8_t id[8])
+{
+    static const uint8_t none[8];
+    if (!memcmp(id, none, 8)) return 0;
+    for (int i = 0; i < l->ban_n; i++)
+        if ((int32_t)(l->ban[i].until - l->now) > 0)
+            for (int k = 0; k < l->ban[i].nids; k++) if (!memcmp(l->ban[i].ids[k], id, 8)) return 1;
     return 0;
 }
 static void host_hello(Lobby *l, int from, const char *addr, uint16_t port, const uint8_t *d, int len)
@@ -684,9 +705,12 @@ static void host_hello(Lobby *l, int from, const char *addr, uint16_t port, cons
     memcpy(reply, MAGIC, 4);
     int node = from;
     int wrong_password = l->password[0] && (len < 14 + LOBBY_PASSWORD || strncmp((const char *)d + 14, l->password, LOBBY_PASSWORD));
-    if (id != lobby_build_id() || banned(l, addr) || wrong_password) {
+    uint32_t machine = 0;
+    if (len >= 14) { const uint8_t *rm = d + 10; machine = get32(&rm); }
+    int is_banned = banned(l, addr, machine);
+    if (id != lobby_build_id() || is_banned || wrong_password) {
         reply[4] = REFUSED;
-        reply[5] = id != lobby_build_id() ? 1 : banned(l, addr) ? 3 : 4;
+        reply[5] = id != lobby_build_id() ? 1 : is_banned ? 3 : 4;
     } else {
         int players = 0, asking = d[9] ? d[9] : 1;
         for (int k = 0; k < SES_MAX_NODES; k++) if (l->view.m[k].present && k != from) players += l->view.m[k].count;
@@ -1320,11 +1344,21 @@ uint32_t lobby_machine_id(void)
     if (!id) id = ((uint32_t)ms_now() * 2654435761u) ^ (uint32_t)(uintptr_t)&id ^ 0x9E3779B9u;
     return id ? id : 1;
 }
-void lobby_kick(Lobby *l, int node)
+void lobby_kick(Lobby *l, int node) /* (host) removed now; they may join again at once (the user's 2026-12-02) */
 {
     if (!l->host || node < 0 || node == l->node || node >= SES_MAX_NODES || !ses_present(l->ses, node)) return;
-    char addr[48] = "";
-    if (udp_node_addr(l->udp, node, addr) && l->banned_n < BANNED_MAX) snprintf(l->banned[l->banned_n++], 48, "%s", addr);
+    ses_kick(l->ses, node, l->now);
+}
+void lobby_ban(Lobby *l, int node) /* (host) removed, and kept out of this server for 3 hours (while it runs) */
+{
+    if (!l->host || node < 0 || node == l->node || node >= SES_MAX_NODES || !ses_present(l->ses, node)) return;
+    int k = l->ban_n < BANNED_MAX ? l->ban_n++ : 0; /* (full: the oldest replaced) */
+    memset(&l->ban[k], 0, sizeof l->ban[k]);
+    udp_node_addr(l->udp, node, l->ban[k].addr);
+    l->ban[k].machine = l->view.m[node].id;
+    for (int i = 0; i < l->view.m[node].count && i < LOBBY_LOCAL_MAX; i++) memcpy(l->ban[k].ids[l->ban[k].nids++], l->view.m[node].p[i].online_id, 8);
+    l->ban[k].until = (l->now ? l->now : 1) + BAN_MS;
+    fprintf(stderr, "lobby: machine %d banned for 3 hours\n", node);
     ses_kick(l->ses, node, l->now);
 }
 

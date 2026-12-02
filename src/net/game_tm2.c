@@ -1823,6 +1823,22 @@ void netplay_poll(void) /* each VBlank and each menu frame: the server's packets
     if (lob) lobby_poll(lob, now_ms());
     if (lob) lobby_mods_frame(); /* (host: the list to newcomers, the mods' files to who asked) */
     if (lob) lag_pump(); /* (tests: a bad connection's held packets) */
+    { /* tests: TM2PC_NET_TEST_KICK=V,N (or TM2PC_NET_TEST_BAN=V,N): the host kicks (bans) machine N at VBlank V */
+        static int read, kv = -1, kn = -1, ban;
+        if (!read) {
+            read = 1;
+            const char *e = getenv("TM2PC_NET_TEST_BAN");
+            ban = e != NULL;
+            if (!e) e = getenv("TM2PC_NET_TEST_KICK");
+            if (!e || sscanf(e, "%d,%d", &kv, &kn) != 2) kv = -1;
+        }
+        if (kv >= 0 && lob && lobby_is_host(lob) && M.vblanks >= (uint64_t)kv) {
+            kv = -1;
+            fprintf(stderr, "network: test: the host %s machine %d\n", ban ? "bans" : "kicks", kn);
+            if (ban) lobby_ban(lob, kn);
+            else lobby_kick(lob, kn);
+        }
+    }
     if (lob && ng.on && ng.ses) /* a machine through the relay: its state paced under the relay's share */
     {
         int relayed = 0; /* (the relay's share split between them: two machines' states at once stayed over the cap) */

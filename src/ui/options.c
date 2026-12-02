@@ -467,6 +467,7 @@ enum { ACT_NONE, ACT_NEW, ACT_DONE, ACT_PICTURE, ACT_RENAME, ACT_DELETE,
        ACT_GT_DESC, ACT_SURVIVAL_START, ACT_RECHECK_PADS, ACT_LOBBY_CAR, ACT_LOBBY_EDIT, ACT_LOBBY_QUIT, ACT_TOUR_START,
        ACT_NET_MODE, ACT_NET_REFRESH, ACT_NET_JOIN, ACT_NET_NAME, ACT_NET_GAME, ACT_NET_CREATE, ACT_NET_SAY, ACT_NET_START,
        ACT_NET_LEAVE, ACT_NET_PL_ADD, ACT_NET_PL_REMOVE, ACT_NET_PLAYER, ACT_NET_CAR, ACT_NET_KICK, ACT_NET_VOTEKICK, ACT_NET_MAKE_HOST,
+       ACT_NET_BAN,
        ACT_NET_ADDRESS, ACT_NET_SCRAMBLE, ACT_NET_READY, ACT_NET_PL_EDIT, ACT_NET_VOTE, ACT_LOBBY_CPU_REMOVE, ACT_LOBBY_RANDOM, ACT_NET_BACK, ACT_UPDATE, ACT_SETUP, ACT_QUIT_GAME, ACT_RP_WATCH, ACT_RP_RENAME, ACT_RP_DELETE,
        ACT_FRIEND_ADD, ACT_FRIEND_ACCEPT, ACT_FRIEND_DECLINE, ACT_FRIEND_JOIN, ACT_FRIEND_REMOVE, ACT_FRIEND_ASK,
        ACT_ONLINE_COPY_ID, ACT_ONLINE_MASTERS, ACT_ONLINE_MASTERS_DEFAULT, ACT_NET_MODS_GET, ACT_NET_PASSWORD }; /* (the local lobby's Remove: dispatched with Network Play's, its way back) */
@@ -3317,7 +3318,7 @@ static int net_sync(void)
     int st = lobby_status(l);
     if (st != net_status_seen) {
         static const char *const why[] = {NULL, NULL, "Another version of the game: both need the same build.",
-                                          "The server is full.", "You were removed from this server.",
+                                          "The server is full.", "You are banned from this server for now (up to 3 hours).",
                                           "The server cannot be reached.", "You were removed from the server.",
                                           "Wrong password. This server is private: type its password."};
         if (st >= LOBBY_REFUSED_BUILD && why[st]) {
@@ -4262,7 +4263,7 @@ static void net_player_rows(void)
         add_choice("Mute", "Their voice and chat, for you.", get_net_mute, set_net_mute, id - 20, onoff_values, 2);
         if (c->mach1 > 0) assist_row((c->mach1 - 1) % SES_MAX_NODES);
         add_page(net_server.host ? "Kick from server" : "Vote to kick", PAGE_ACTION,
-                 net_server.host ? "Remove them from the server." : "Ask the server to remove them (a vote of the players).");
+                 net_server.host ? "Remove them from the server. They can join again." : "Ask the server to remove them (a vote of the players).");
         rows[row_count - 1].act = net_server.host ? ACT_NET_KICK : ACT_NET_VOTEKICK;
         rows[row_count - 1].arg = id - 20;
         if (net_server.host && netplay_lobby() && !netplay_in_match()) { /* (the user's: the server handed over, in the lobby) */
@@ -4293,6 +4294,11 @@ static const char *const *net_pl_type_names(void)
 {
     static char names[64][BATTLE_NAME_MAX + 1];
     static const char *ptr[64];
+        if (net_server.host) {
+            add_page("Ban from server", PAGE_ACTION, "Remove them and keep them out of this server for 3 hours (until it closes, if sooner).");
+            rows[row_count - 1].act = ACT_NET_BAN;
+            rows[row_count - 1].arg = id - 20;
+        }
     for (int i = 0; i < net_pl_type_count(); i++) {
         const GameType *t = i < battle_builtin_count() ? battle_builtin(i) : battle_user(i - battle_builtin_count());
         snprintf(names[i], sizeof names[i], "%s", t->name);
@@ -4725,11 +4731,12 @@ static int net_action(int act, int arg)
     case ACT_NET_VOTEKICK: {
         char msg[64];
         int who = arg >= 0 && arg < net_remote_n ? arg : 0;
-        snprintf(msg, sizeof msg, act == ACT_NET_KICK ? "%s was kicked." : "A vote to kick %s started.", net_remote[who].name);
+        snprintf(msg, sizeof msg, act == ACT_NET_KICK ? "%s was kicked." : act == ACT_NET_BAN ? "%s was banned for 3 hours." : "A vote to kick %s started.",
+                 net_remote[who].name);
         if (netplay_lobby()) { /* (a real server: the machine) */
             if (act == ACT_NET_KICK) lobby_kick(netplay_lobby(), net_remote_node[who]);
             else lobby_kick_vote(netplay_lobby(), net_remote_node[who]);
-        } else if (act == ACT_NET_KICK) net_kicked |= 1u << who;
+        } else if (act == ACT_NET_KICK || act == ACT_NET_BAN) net_kicked |= 1u << who;
         net_chat_add("SERVER", msg);
         fprintf(stderr, "network: %s\n", msg);
         return NET_BACK;
@@ -4750,12 +4757,14 @@ static int net_action(int act, int arg)
     case ACT_ONLINE_COPY_ID: {
         uint8_t id[MASTER_ID_BYTES], secret[MASTER_SECRET_BYTES];
         char code[12];
+    case ACT_NET_BAN:
         if (profile_online_identity(id, secret)) { friends_code(id, code); SDL_SetClipboardText(code); fprintf(stderr, "online: player ID %s copied\n", code); }
         return -1;
     }
     case ACT_ONLINE_MASTERS:
         name_start(0);
         snprintf(naming.text, sizeof naming.text, "%s", settings_masters[0] ? settings_masters : MASTERS_DEFAULT);
+            else if (act == ACT_NET_BAN) lobby_ban(netplay_lobby(), net_remote_node[who]);
         naming.game_type = 8;
         naming.max = 180;
         naming.caps = 0;
@@ -17638,8 +17647,10 @@ static void pm_input(void)
             }
             continue;
         }
-        if (pm_sub >= 0) { /* a player's actions */
-            if (pressed & (B_UP | B_DOWN)) { pm_sub_sel = !pm_sub_sel; menu_sound(0); }
+        if (pm_sub >= 0) { /* a player's actions (MUTE, KICK or VOTE TO KICK; the host's BAN) */
+            int n_acts = l && lobby_is_host(l) ? 3 : 2;
+            if (pressed & B_UP) { pm_sub_sel = (pm_sub_sel + n_acts - 1) % n_acts; menu_sound(0); }
+            if (pressed & B_DOWN) { pm_sub_sel = (pm_sub_sel + 1) % n_acts; menu_sound(0); }
             if (pressed & B_CIRCLE) { pm_sub = -1; menu_sound(0); }
             if (pressed & B_CROSS) {
                 int node = node_of[pm_sub];
@@ -17688,6 +17699,12 @@ static void pm_input(void)
                 menu_sound(1);
                 continue;
             }
+                } else if (l && lobby_is_host(l) && pm_sub_sel == 2) {
+                    char msg[64];
+                    snprintf(msg, sizeof msg, "%s was banned for 3 hours.", pm_node_name(node));
+                    lobby_ban(l, node);
+                    net_chat_add("SERVER", msg);
+                    fprintf(stderr, "players menu: banned %s\n", pm_node_name(node));
             int h = pm_sel - (vote ? 1 : 0) - (b_ask ? 1 : 0);
             if (h >= 0 && h < n && node_of[h] >= 0 && node_of[h] != lobby_node(l)) { pm_sub = h; pm_sub_sel = 0; menu_sound(1); }
         }
@@ -18004,9 +18021,10 @@ static int pm_frame(Image *sb, int *shown)
             text_draw(sb, tag, X(&v, bx + 300), text_top_for_center(cy, ls), ls, COPPER);
             if (!gone && node >= 0 && ((talking >> node) & 1)) draw_mic(&v, X(&v, bx + 278), Y(&v, y + rh / 2 - 7), S(&v, 14), mic_on, 0); /* (talking) */
             if (pm_sub == h) { /* its actions, beside it */
-                const char *acts[2] = {(net_mute_node >> node) & 1 ? "UNMUTE" : "MUTE", lobby_is_host(l) ? "KICK" : "VOTE TO KICK"};
-                for (int k = 0; k < 2; k++) {
-                    int ay = Y(&v, y + rh / 2 + (k ? rh * 0.5f : -rh * 0.5f) + 2);
+                const char *acts[3] = {(net_mute_node >> node) & 1 ? "UNMUTE" : "MUTE", lobby_is_host(l) ? "KICK" : "VOTE TO KICK", "BAN"};
+                int n_acts = lobby_is_host(l) ? 3 : 2;
+                for (int k = 0; k < n_acts; k++) {
+                    int ay = Y(&v, y + rh / 2 + (n_acts == 3 ? (k - 1) * rh * 0.6f : (k ? rh * 0.5f : -rh * 0.5f)) + 2);
                     text_draw(sb, acts[k], X(&v, bx + bw - 120), text_top_for_center(ay, S(&v, 10)), S(&v, 10),
                               pm_sub_sel == k ? ORANGE : GRAY);
                 }
