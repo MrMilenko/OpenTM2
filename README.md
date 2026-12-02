@@ -43,7 +43,9 @@ updates itself.
 
 ## Building from source
 
-You need Windows, CMake, Ninja, Python 3, and an llvm-mingw clang. Clone with the submodules:
+You need CMake, Ninja, Python 3 and clang: on Windows an llvm-mingw clang; on macOS (Apple Silicon or Intel) Xcode's
+command line tools; on Linux your distribution's clang, with SDL3's usual development packages (X11 / Wayland, ALSA /
+PulseAudio / PipeWire, Vulkan). Clone with the submodules:
 
 ```sh
 git clone --recurse-submodules https://github.com/Tokatta007/OpenTM2.git
@@ -56,6 +58,16 @@ git clone --recurse-submodules https://github.com/Tokatta007/OpenTM2.git
 cmake -S . -B build/port -G Ninja -DCMAKE_C_COMPILER=<llvm-mingw clang>
 cmake --build build/port
 ```
+
+On macOS and Linux the same two commands without `-DCMAKE_C_COMPILER` (the system clang); the game draws with Metal
+(macOS) or Vulkan (Linux). Its settings, profiles and music are in `~/Library/Application Support/OpenTM2` (macOS) or
+`~/.local/share/OpenTM2` (Linux), unless `OpenTM2.ini` or a `portable.txt` is beside the executable: then that folder,
+as on Windows. A Windows build can also be made on macOS or Linux with llvm-mingw's release for that system (a CMake
+toolchain file naming its `x86_64-w64-mingw32-clang`).
+
+Builds of the same source play each other online whatever the system: the lobby compares the simulation id
+(`tools/recomp/sim_id.py`, made from the game's executable, the recompiler and the port's source), and the game runs the
+same on each, frame for frame (`tools/test/xos_state.py`, `tools/test/net_xos.py`).
 
 **The release build (hybrid):** the game's code comes from the
 [TM2 decompilation](https://github.com/Tokatta007/TM2-Decomp)'s source with OpenTM2's changes in C (`decomp/`). Set up
