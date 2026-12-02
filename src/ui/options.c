@@ -6005,6 +6005,11 @@ static int pause_rewinding; /* the pause ended for a photo mode rewind (vplus/ki
 static int pause_again = -1, last_pause_port; /* back from the rewind: the pause again, for that port */
 void ui_pause_again(void) { pause_again = last_pause_port; }
 void ui_set_folder(const char *base) { snprintf(folder, sizeof folder, "%s", base); }
+/* the port's own files that ship with it (fonts/, art/): beside the executable. The same folder as ui_folder() on
+ * Windows; on macOS and Linux ui_folder() is the user's data folder (main.c) */
+static char res_folder[1024];
+void ui_set_res_folder(const char *dir) { snprintf(res_folder, sizeof res_folder, "%s", dir); }
+const char *ui_res_folder(void) { return res_folder[0] ? res_folder : folder; }
 const char *ui_folder(void) { return folder; } /* the game's folder (its ui/ files): vplus */
 
 static void load_art(void)
@@ -6041,7 +6046,7 @@ static void load_art(void)
     plates = image_load_bmp(path);
     snprintf(path, sizeof path, "%sui/icons.bmp", folder);
     icons = image_load_bmp(path);
-    snprintf(path, sizeof path, "%sart/mode_icons.png", folder); /* (the port's own, beside the executable) */
+    snprintf(path, sizeof path, "%sart/mode_icons.png", ui_res_folder()); /* (the port's own, beside the executable) */
     mode_icons = image_load_bmp(path);
     if (!mode_icons.px) {
         snprintf(path, sizeof path, "%sui/mode_icons.bmp", folder); /* (made by an older ui_assets.py) */
@@ -6077,7 +6082,7 @@ static void load_art(void)
     if (!bg_options.px || !bg_glass.px || !bar.px)
         fprintf(stderr, "options: menu pictures missing in %sui (tools/art/ui_assets.py makes them)\n", folder);
     gfont_load(folder); /* the game's in-battle fonts, for the pause menu */
-    snprintf(path, sizeof path, "%sfonts/AveriaSerifLibre-Bold.ttf", folder);
+    snprintf(path, sizeof path, "%sfonts/AveriaSerifLibre-Bold.ttf", ui_res_folder());
     if (!text_init(path))
         fprintf(stderr, "options: cannot load the font %s\n", path);
 }

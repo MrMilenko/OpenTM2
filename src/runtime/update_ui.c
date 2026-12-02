@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "../ui/draw.h"
+const char *ui_res_folder(void); /* ui/options.c */
 
 static int ask(void) /* "Yes" (1) or "No" */
 {
@@ -65,7 +66,7 @@ void update_pregame(const char *base)
                                                                                            * starts; Options shows it) */
     if (update_state() != UPDATE_AVAILABLE || !ask()) return;
     char font[1100];
-    snprintf(font, sizeof font, "%sfonts/AveriaSerifLibre-Bold.ttf", base);
+    snprintf(font, sizeof font, "%sfonts/AveriaSerifLibre-Bold.ttf", ui_res_folder()); /* (shipped: options.c) */
     if (!text_ready()) text_init(font);
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) { update_install(); while (update_state() == UPDATE_DOWNLOADING) SDL_Delay(50); }
     else {

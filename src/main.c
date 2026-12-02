@@ -772,6 +772,8 @@ int main(int argc, char **argv)
                 portable = 1;
             }
         }
+        void ui_set_res_folder(const char *dir);
+        if (exe_dir) ui_set_res_folder(exe_dir); /* (fonts/, art/: shipped beside the executable) */
         char *pref = portable ? NULL : SDL_GetPrefPath(NULL, "OpenTM2");
         snprintf(base, sizeof base, "%s", pref ? pref : exe_dir ? exe_dir : "");
         SDL_free(pref);

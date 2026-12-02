@@ -14,6 +14,7 @@
 #include "../assets/uibuild.h"
 #include "../settings.h"
 #include "../ui/draw.h"
+const char *ui_res_folder(void); /* ui/options.c */
 
 static char ps1[1024], pc[1024], ui_dir[1100], message[320];
 static SDL_Mutex *picks;                 /* (the file dialogs answer on their own threads) */
@@ -290,7 +291,7 @@ int setup_pregame(const char *base, int forced, char *disc, size_t cap)
     SDL_SetAtomicPointer(&build_what, (void *)"");
     message[0] = 0;
     char font[1100];
-    snprintf(font, sizeof font, "%sfonts/AveriaSerifLibre-Bold.ttf", base);
+    snprintf(font, sizeof font, "%sfonts/AveriaSerifLibre-Bold.ttf", ui_res_folder()); /* (shipped: options.c) */
     if (!text_ready()) text_init(font);
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         fprintf(stderr, "setup: no window (%s)\n", SDL_GetError());
