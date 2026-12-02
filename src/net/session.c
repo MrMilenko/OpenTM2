@@ -93,6 +93,10 @@ struct Session {
     uint32_t fill_since[RB_MAX_SLOTS]; /* (host) since when the host has been held on this slot's inputs (0: not held) */
     int fill_logged;
     int handed_over;               /* the last host change was a handover (R_NEXT_HOST), not the host dropping */
+    int solo_watch, solo_heard;    /* the host went quiet with other machines in, this one the host now: any of them heard
+                                    * since? (none, every one gone quiet too: this machine was the one cut off) */
+    int cut_off;                   /* (RyuPichu's 2026-12-01: her connection dropped; her PC took over, every other player
+                                    * left on it, and she won the Versus Tournament alone) */
     int next_host;                 /* the host's choice of the next host (R_NEXT_HOST, a handover; -1: none, the machine
                                     * there longest) */
     int fill_ms;                   /* (host) the wait before it decides (0: none; ses_set_fill_ms) */
@@ -679,6 +683,7 @@ void ses_receive(Session *s, int from, const void *data, int len, uint32_t now_m
     int is_host = s->host == s->node;
     if (!p->present && !(type == P_REL && is_host)) return; /* (a machine gone, or not in yet) */
     p->heard_ms = now_ms;
+    if (s->solo_watch) s->solo_watch = 0, s->solo_heard = 1; /* (another machine still reaches this one) */
     if (type == P_BYE) { /* it leaves now: gone at once, not after SES_TIMEOUT_MS of quiet with every machine held */
         if (is_host || from == s->host) node_left(s, from, now_ms);
         return;
@@ -873,8 +878,34 @@ int ses_step(Session *s, const RbInput local[RB_MAX_SLOTS], uint32_t now_ms)
         if ((s->lockstep || s->one_step) && !p->heard_ms) continue; /* (a game's match: a machine not heard yet is still loading
                                                                       * the match) */
         if (s->host == s->node || n == s->host) /* (waiting for the host's state: its sending, longer) */
-            if (now_ms - p->heard_ms > ((s->lockstep || s->one_step) && !s->ready && n == s->host ? SES_AWAIT_MS : SES_TIMEOUT_MS))
+            if (now_ms - p->heard_ms > ((s->lockstep || s->one_step) && !s->ready && n == s->host ? SES_AWAIT_MS : SES_TIMEOUT_MS)) {
+                int others = 0; /* (the host gone quiet: other machines in besides it?) */
+                for (int o = 0; o < SES_MAX_NODES; o++) others += o != s->node && o != n && s->peer[o].present;
+                int was_host = n == s->host && s->host != s->node;
+                if (s->host == s->node && others && !s->solo_watch) { /* (the host: every other machine quiet too, none
+                                                                       * heard for half the wait: this one cut off?) */
+                    int quiet = 1;
+                    for (int o = 0; o < SES_MAX_NODES && quiet; o++)
+                        if (o != s->node && o != n && s->peer[o].present && now_ms - s->peer[o].heard_ms < SES_TIMEOUT_MS / 2) quiet = 0;
+                    if (quiet) s->solo_watch = 1, s->solo_heard = 0;
+                }
                 node_left(s, n, now_ms);
+                /* (whichever machine is the host next: this one only once the others' turns have gone quiet too, each in
+                 * turn; watched until any packet comes) */
+                if (was_host && others && !s->solo_watch) s->solo_watch = 1, s->solo_heard = 0;
+            }
+    }
+    if (s->solo_watch) { /* this machine the host now: every other machine gone quiet too, not one heard since: it was the one
+                          * cut off (the others go on with their host); it leaves rather than play on alone */
+        int left = 0;
+        for (int o = 0; o < SES_MAX_NODES; o++) left += o != s->node && s->peer[o].present;
+        if (!left) {
+            s->solo_watch = 0;
+            if (!s->solo_heard && !s->cut_off) {
+                s->cut_off = 1;
+                fprintf(stderr, "session: no machine heard since the host went quiet: this one was cut off\n");
+            }
+        }
     }
     if (s->migrating && now_ms - s->migrate_ms >= SES_MIGRATE_MS) { /* (new host) the inputs gathered: end the slots */
         s->migrating = 0;
@@ -1105,6 +1136,7 @@ void ses_hand_over(Session *s, int n)
     s->next_host = n;
 }
 int ses_handed_over(const Session *s) { return s->handed_over; }
+int ses_cut_off(const Session *s) { return s && s->cut_off; }
 void ses_set_fill_ms(Session *s, int ms) { s->fill_ms = ms < 0 ? -1 : ms; }
 void ses_on_events(Session *s, const SesEvents *ev) { s->ev = *ev; }
 void ses_set_away(Session *s, int away) { s->away_self = away & 3; }

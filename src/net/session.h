@@ -72,6 +72,7 @@ void ses_set_fill_ms(Session *s, int ms);
 /* (host) hand the server to machine n: every machine told; when this one leaves (ses_bye), n takes over */
 void ses_hand_over(Session *s, int n);
 int ses_handed_over(const Session *s); /* the last host change was a handover (1), or the host dropping (0) */
+int ses_cut_off(const Session *s);     /* this machine lost every other at once (the host and the rest): it was cut off */
 /* a step's final hash here (rb_checksum, and on a machine the host's decisions over its own slots in): 1 set */
 int ses_checksum(const Session *s, int32_t step, uint32_t *out);
 void ses_send(Session *s, uint32_t now_ms); /* after each tick: the packets for every machine */

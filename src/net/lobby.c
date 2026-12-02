@@ -112,8 +112,11 @@ uint32_t lobby_build_id(void)
 }
 
 /* ---- the channels on the socket ---- */
+static int test_cut; /* tests (net/game_tm2.c, TM2PC_NET_TEST_CUT): this machine's packets, both ways, all lost */
+void lobby_test_cut(int on) { test_cut = on; }
 static void send_ch(Lobby *l, int ch, int to, const void *data, int len)
 {
+    if (test_cut) return;
     uint8_t buf[2600];
     if (len + 1 > (int)sizeof buf) return;
     buf[0] = (uint8_t)ch;
@@ -1005,6 +1008,7 @@ void lobby_poll(Lobby *l, uint32_t now_ms)
     uint16_t port;
     int from, n;
     while ((n = udp_poll(l->udp, &from, addr, &port, buf, sizeof buf)) > 0) {
+        if (test_cut) continue;
         if (buf[0] == MASTER_CHANNEL) {
             master_packet(l, buf, n);
         } else if (buf[0] == CH_HELLO) {

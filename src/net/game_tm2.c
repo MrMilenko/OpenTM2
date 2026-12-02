@@ -1211,6 +1211,24 @@ static void frame_body(void)
         guest_call(GA(0x800D181Cu), 2, 0, 0, 0); /* (as the pause menu's Quit) */
         return;
     }
+    { /* tests: TM2PC_NET_TEST_CUT=N, from the match's step N on this machine's connection gone (every packet, both ways) */
+        static long cut_at = -2;
+        if (cut_at == -2) cut_at = getenv("TM2PC_NET_TEST_CUT") ? atol(getenv("TM2PC_NET_TEST_CUT")) : -1;
+        if (cut_at >= 0 && ng.on && (long)ng.steps >= cut_at) {
+            cut_at = -1;
+            lobby_test_cut(1);
+            fprintf(stderr, "network: test: this machine's connection cut at step %u\n", (unsigned)ng.steps);
+        }
+    }
+    if (ng.on && ng.ses && feats_in_battle() && !rbs_resimulating && ses_cut_off(ng.ses)) { /* cut off from every machine:
+            * out of the match and the server, as QUIT (session.c; it was not playing on alone and winning) */
+        void ui_net_cut_off(void); /* ui/options.c */
+        ui_net_cut_off();
+        ng.gave_up = 1;
+        fprintf(stderr, "network: cut off from the others: this machine leaves the match\n");
+        guest_call(GA(0x800D181Cu), 2, 0, 0, 0);
+        return;
+    }
     if (!ng.tried) start();
     battle_left_check();
     if (!ng.on || !feats_in_battle() || killcam_replaying || rt_fast_forward) return;
@@ -1449,6 +1467,17 @@ static void frame_body(void)
             }
         }
         if (ng.packets_in != heard_n) { heard_n = ng.packets_in; heard_at = now_ms(); } /* (the others still there) */
+        if (ses_cut_off(ng.ses)) { /* this machine lost every other at once (session.c): it was the one cut off; out of the
+                                    * match and the server, as QUIT, not on alone (RyuPichu's 2026-12-01: she won alone) */
+            void ui_net_cut_off(void); /* ui/options.c */
+            ui_net_cut_off();
+            fprintf(stderr, "network: cut off from the others: this machine leaves the match\n");
+            if (noticed) ui_net_wait_notice(NULL, NULL);
+            ng.in_frame = 0;
+            ng.gave_up = 1;
+            guest_call(GA(0x800D181Cu), 2, 0, 0, 0); /* (the battle quits, as the pause menu's Quit) */
+            return;
+        }
         if (now_ms() - (ng.battle_steps < 8 ? t0 : heard_at) > (ng.battle_steps < 8 ? (ng.each_battle ? 180000u : 60000u) : 10000u) ||
             now_ms() - t0 > 60000u) { /* the other machine silent (a minute to load the match; in a battle, nothing from
                                        * anyone for 10 s, or a minute's wait while they talk: a state through the relay

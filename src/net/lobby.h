@@ -117,6 +117,7 @@ void lobby_poll(Lobby *l, uint32_t now_ms);
 int lobby_status(const Lobby *l);
 void lobby_set_assist(Lobby *l, int on); /* this machine's High Ping Assist setting, told to the others */
 int lobby_node(const Lobby *l);          /* this machine's node (-1 before it is in) */
+void lobby_test_cut(int on);             /* tests: this machine's packets, both ways, lost */
 int lobby_is_host(const Lobby *l);
 uint16_t lobby_port(const Lobby *l);       /* this machine's game port (its socket's) */
 int lobby_host_node(const Lobby *l);     /* the host's node (it changes when the host leaves: the machine there longest) */

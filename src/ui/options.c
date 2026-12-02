@@ -17465,6 +17465,11 @@ static int np_on, np_sel, np_sure, np_sure_sel; /* the menu shown (else the Play
 static int net_quit_asked;            /* QUIT chosen: the battle quits at the next step (net/game_tm2.c, ui_net_quit_take) */
 static int net_quit_leaving;          /* (then) the menus leave the server for the title (ui_ScrollText) */
 int ui_net_quit_take(void) { int q = net_quit_asked; net_quit_asked = 0; if (q) net_quit_leaving = 1; return q; }
+void ui_net_cut_off(void) /* (net/game_tm2.c) this machine lost the connection to everyone: out, as QUIT, and told why */
+{
+    net_quit_leaving = 1;
+    net_chat_add("SERVER", "Connection lost: you were cut off from the server, so you left the match.");
+}
 int ui_net_menu_holds(int slot) { return (pm_open >= 0 && pm_open == slot && !pv_on) || (mf_slot >= 0 && mf_slot == slot); }
 static void net_pause_reopen(int slot) { pm_open = slot; np_on = 1; np_sure = 0; pm_sub = -1; pm_prev[slot & 3] = 0xFFFF; }
 unsigned ui_net_muted(void) { return net_mute_node; }            /* (net/game_tm2.c: voices dropped) */
