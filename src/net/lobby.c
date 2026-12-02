@@ -13,9 +13,6 @@
 #else
 #include <time.h>
 #include <unistd.h>
-#ifdef __APPLE__
-#include <mach-o/dyld.h> /* _NSGetExecutablePath (lobby_build_id) */
-#endif
 #undef L_SET /* BSD's <unistd.h> (macOS) names lseek's SEEK_SET so; the lobby's message L_SET below */
 #endif
 
@@ -94,31 +91,12 @@ enum { LISTING_BYTES = 4 + 4 + 32 + 24 + 32 + 2 + 6, LISTING_MODS = LISTING_BYTE
 typedef char listing_fits_masters[LISTING_REGION <= 160 && LISTING_FULL <= 400 ? 1 : -1];
 
 /* ---- the build ---- */
-uint32_t lobby_build_id(void)
-{
-    static uint32_t id;
-    if (id) return id;
-    char path[1024] = "";
-#ifdef _WIN32
-    GetModuleFileNameA(NULL, path, sizeof path);
-#elif defined(__APPLE__)
-    uint32_t size = sizeof path;
-    if (_NSGetExecutablePath(path, &size) != 0) path[0] = 0;
-#else
-    ssize_t n = readlink("/proc/self/exe", path, sizeof path - 1);
-    if (n > 0) path[n] = 0;
-#endif
-    uint32_t h = 2166136261u;
-    FILE *f = path[0] ? fopen(path, "rb") : NULL;
-    if (f) {
-        static uint8_t buf[65536];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof buf, f)) > 0)
-            for (size_t i = 0; i < n; i++) h = (h ^ buf[i]) * 16777619u;
-        fclose(f);
-    }
-    return id = h ? h : 1;
-}
+/* Which builds play each other: the simulation id, made at build time from the game's executable, the recompiler and
+ * the port's source (tools/recomp/sim_id.py), not from this executable's bytes. The same game built for Windows, macOS
+ * or Linux has the same id: their simulations are equal frame for frame (tools/test/xos_state.py). Any change to the
+ * source, even a local one, changes it, as a rebuilt executable did. */
+#include "sim_id.h"
+uint32_t lobby_build_id(void) { return TM2PC_SIM_ID; }
 
 /* ---- the channels on the socket ---- */
 static int test_cut; /* tests (net/game_tm2.c, TM2PC_NET_TEST_CUT): this machine's packets, both ways, all lost */

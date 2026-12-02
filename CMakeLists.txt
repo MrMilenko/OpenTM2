@@ -107,7 +107,24 @@ add_custom_command(
             "${TM2_INVENTORY}" "${TM2_EXE}"
     COMMENT "Recompiling SCUS-94306 to C")
 
+# The simulation id (tools/recomp/sim_id.py): builds from the same game executable, recompiler and port source play each
+# other online, whatever the OS or compiler (net/lobby.c lobby_build_id)
+file(GLOB_RECURSE SIM_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.c" "${CMAKE_SOURCE_DIR}/src/*.h"
+     "${CMAKE_SOURCE_DIR}/src/*.json" "${RECOMP}/*.py")
+set(SIM_INPUTS ${SIM_SOURCES} "${CMAKE_SOURCE_DIR}/CMakeLists.txt" "${TM2_EXE}" "${TM2_INVENTORY}")
+foreach(f TM2_ADDRMAP TM2_PORT_JSON TM2_ALT_EXE)
+    if(${f})
+        list(APPEND SIM_INPUTS "${${f}}")
+    endif()
+endforeach()
+add_custom_command(
+    OUTPUT "${GEN}/sim_id.h"
+    COMMAND Python3::Interpreter "${RECOMP}/sim_id.py" "${GEN}/sim_id.h" "${CMAKE_SOURCE_DIR}" ${SIM_INPUTS}
+    DEPENDS "${RECOMP}/sim_id.py" ${SIM_INPUTS}
+    COMMENT "The simulation id")
+
 add_executable(tm2pc
+    "${GEN}/sim_id.h"
     src/main.c
     src/runtime/core.c
     src/runtime/abcheck.c
